@@ -11,7 +11,7 @@ Each project folder includes the analysis script and a README with instructions 
 Reliability of sucrose preference testing following short or no food and water deprivation—a Systematic Review 
 and Meta-Analysis of rat models of chronic unpredictable stress.
 - **Description:** Analyses conducted for the study published in *Transl Psychiatry* (2024).  
-- **Repository folder:** [project1](project1/README.md)  
+- **Repository folder:** [project1(2021)](project1(2021)/README.md)  
 - **Publication:** [Link](https://www.nature.com/articles/s41398-024-02742-0)  
 - **OSF materials:** [Link](https://osf.io/wdba5/)
 
@@ -19,14 +19,14 @@ and Meta-Analysis of rat models of chronic unpredictable stress.
 The threshold for intracranial self-stimulation does not increase in rats exposed to chronic unpredictable stress 
 – A systematic review and meta-analysis
 - **Description:** Analyses conducted for the study published in *Behavioural Brain Research* (2025).  
-- **Repository folder:** [project2](project2/README.md)  
+- **Repository folder:** [project2(2023)](project2(2023)/README.md)  
 - **Publication:** [Link](https://www.sciencedirect.com/science/article/pii/S0166432825000695?via%3Dihub)  
 - **OSF materials:** [Link](https://osf.io/9cnwj/)
 
 ### 3. Project 3: 
 Structural enrichment for captive macaques
 - **Description:** Scripts for a systematic review and meta-analysis of behavioral outcomes in captive macaques (forthcoming preprint).  
-- **Repository folder:** [project3](project3/README.md)  
+- **Repository folder:** [project3(2025)](project3(2025)/README.md)  
 - **OSF materials:** [Link](https://osf.io/4jemq/)
 
 ---

@@ -3,12 +3,11 @@
 This R script contains the analyses used in the study:
 
 **Publication:**  
-Reliability of sucrose preference testing following short or no food and water deprivation—a Systematic Review and
-Meta-Analysis of rat models of chronic unpredictable stress(https://www.nature.com/articles/s41398-024-02742-0)
+[Reliability of sucrose preference testing following short or no food and water deprivation—a Systematic Review and Meta-Analysis of rat models of chronic unpredictable stress](https://www.nature.com/articles/s41398-024-02742-0)
 (Transl Psychiatry, 2024)
 
 **Supplementary materials and full dataset:**  
-Detailed documentation and files are available on OSF: https://osf.io/wdba5/
+Detailed documentation and files are available on OSF: [https://osf.io/wdba5/](https://osf.io/wdba5/)
 
 ## How to run
 1. Open `Code_1SR.qmd` in RStudio.

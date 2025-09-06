@@ -6,7 +6,7 @@ This R script contains the analyses used in the systematic review and meta-analy
 Structural enrichment for captive macaques - a systematic review and meta-analysis of behavioral outcomes
 
 **Supplementary materials and full dataset:**  
-Detailed documentation and files are available on OSF: [https://osf.io/4jemq/]
+Detailed documentation and files are available on OSF: [https://osf.io/4jemq/](https://osf.io/4jemq/)
 
 ## Scripts Overview
 

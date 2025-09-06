@@ -4,12 +4,11 @@ This R script contains the analyses used in the study:
 Multilevel meta-analysis
 
 **Publication:**  
-The threshold for intracranial self-stimulation does not increase in rats exposed to chronic unpredictable stress – 
-A systematic review and meta-analysis(https://www.sciencedirect.com/science/article/pii/S0166432825000695?via%3Dihub)
+[The threshold for intracranial self-stimulation does not increase in rats exposed to chronic unpredictable stress – A systematic review and meta-analysis](https://www.sciencedirect.com/science/article/pii/S0166432825000695?via%3Dihub)
 (Behavioural Brain Research, 2025)
 
 **Supplementary materials and full dataset:**  
-Detailed documentation and files are available on OSF: [https://osf.io/9cnwj/]
+Detailed documentation and files are available on OSF: [https://osf.io/9cnwj/](https://osf.io/9cnwj/)
 
 ## How to run
 1. Open `Code-2SR.qmd` in RStudio.
