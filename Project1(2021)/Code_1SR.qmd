@@ -1,0 +1,1205 @@
+---
+title: "Code_1SR"
+format: html
+editor: visual
+---
+
+# Study characteristics
+
+## Libraries
+
+```{r}
+library(readxl)
+library(tidyverse)
+library(ggsci)
+library(ggpubr)
+library(dplyr)
+library(ggplot2)
+library("RColorBrewer")
+library(ggrepel)
+library(webr)
+```
+
+## Figure 2
+
+```{r}
+setwd("C:/Users/nxj561/OneDrive - University of Copenhagen/Desktop/My_metanalysis")
+#importing my main database
+Database_Main <- read_excel("Database_Main.xlsx")
+My_data <-Database_Main
+#Changing the name of the column %
+colnames(My_data)[12] = "concentration"
+#separating by Question ( retaining only those comparing stressed vs control rats)
+DataQ1<-dplyr::filter(My_data,Question%in%c("Q1"))
+
+#filtering to keep only the fwd and studies 
+Fwd_distr <- Database_Main[ ,c(1,2,10)]
+#selecting those with no fwd
+  none <- Fwd_distr$FWd <1
+  fwd_d1<-Fwd_distr[none, ]
+  #eliminating multiple experiments of a same study in the same question
+  trimws(Fwd_distr$StudyID)
+  single <-grep(".*_C[2-9]", fwd_d1$StudyID, ignore.case = TRUE)
+  fwd_d2 <- fwd_d1[-single, ]
+  # eliminating the duplicates (when the study was included in Q1 and Q2)
+  single2<-unique(fwd_d2$StudyID)
+  #eliminating Murray_C10
+  single2 <-single2[-44]
+  # 82 studies did not performed fwd
+  # selecting those with fwd (1-6)
+  some <- Fwd_distr$FWd >=1
+  fwd_d1<-Fwd_distr[some, ]
+  #eliminating multiple experiments of a same study in the same question
+  single <-grep(".*_C[2-9]", fwd_d1$StudyID, ignore.case = TRUE)
+  fwd_d2 <- fwd_d1[-single, ]
+  # eliminating the duplicates (when the study was included in Q1 and Q2)
+  single3<-unique(fwd_d2$StudyID)
+  single3 <-single3[-43]
+  #50 studies performed 1-6 hr fwd
+  #eliminating Xu_2017 (Which is a duplicate )
+  studies_MA <- sort(c(single2,single3))
+
+```
+
+```{r Figure 2, echo=FALSE, fig.align='center', fig.height=8.5, fig.width=10}
+
+  #making the graph
+  #0 hours --> 22 (excluded) + 82 (included)
+  #<7 hours --> 3(excluded) + 50 ( included)
+  
+Deprivation<- c("None", "1 to 6","7 to 12","13 to 18","Overnight","Above 19")
+Studies <- c(104,53,71,182,6,444)
+Percentage <- (Studies/sum(Studies))*100
+
+FWD <- data.frame(Deprivation, Studies, Percentage)
+FWD$Deprivation <- factor(FWD$Deprivation, levels = c("None", "1 to 6","7 to 12","13 to 18","Overnight","Above 19"))
+ggplot(FWD, aes(x=Deprivation, y=Percentage, fill=Deprivation)) + geom_bar(stat="identity", width=0.6, colour="orange") +
+#scale_fill_brewer(palette="Oranges") +
+theme_pubclean(base_size = 18) +
+xlab("Food/water deprivation (h)") +
+ylab("Percentage of studies") +
+geom_text(aes(label= round(Percentage, digits = 1)), vjust=-0.5, colour="black", size=6) + 
+theme(legend.position = "none", axis.title.y = element_text(vjust = +3, size=20)) +
+theme(axis.title.x = element_text(vjust = 0, size=22)) +
+theme(axis.title.y = element_text(vjust = 0, size=22)) + 
+theme(axis.text.x = element_text(vjust= 1, size=20)) +
+theme(plot.margin = margin(1, 1, 1, 1, "cm"))
+```
+
+## Figure 3A
+
+```{r Figure 3 -strain, include=FALSE, fig.width=3.6, crop = TRUE}
+
+#Grouping all the strains with low percentage
+
+Data_Str<- My_data %>% mutate(Str = replace(Str, Str %in% c("Wistar Kyoto", "PVG", "Long Evans", "Lister Hooded", "Lewis"),"Other"))
+strain <- Data_Str %>%
+            group_by(Str) %>%
+              count() %>%
+                ungroup() %>%
+                  mutate(perc =`n`/sum(`n`)) %>%
+                    arrange(desc(perc)) %>%
+                     mutate( labels = scales::percent(perc))
+my_BuGn <- RColorBrewer::brewer.pal(4, "BuGn")[1:4]
+str_fig3<-ggplot(strain, aes(x=1.8, y=perc , fill=reorder(Str,perc))) +
+  geom_bar (width = 1, stat = "identity", color = "white") +
+  coord_polar("y", start = 0) +
+  geom_text_repel(aes(label = labels),
+            position = position_stack(vjust = 0.5), color =  "Black",
+            size = 6) +
+  theme_void() +
+  xlim(0.5, 2.5) +
+  annotate(geom = 'text', x = 0.5, y = 0, label = "Strain", size=11) +
+  theme(legend.position = c(0.5, 0.05),
+        legend.direction = "horizontal",
+        legend.title = element_blank(),
+        legend.key.size = unit(0.5, 'cm'),
+        legend.text = element_text(size=12),
+        plot.margin = margin(c(0, 0, 0, 0), "cm")) +
+  scale_fill_brewer(palette="my_BuGn", direction = -1, limits = c("Sprague-Dawley", "Wistar", "Other","Unknown")) 
+str_fig3
+```
+
+```{r Figure 3-sex, include=FALSE, fig.width=3.6, crop= TRUE}
+sex <- My_data %>%
+            group_by(sex) %>%
+              count() %>%
+                ungroup() %>%
+                  mutate(perc =`n`/sum(`n`)) %>%
+                    arrange(perc) %>%
+                     mutate( labels = scales::percent(perc, accuracy = 0.1)) %>%
+                      arrange(desc(labels)) 
+
+sex
+sex_fig3<-ggplot(sex, aes(x=1.8, y=perc , fill= reorder(sex,perc))) +
+  geom_bar (width = 1, stat = "identity", color = "white") +
+  coord_polar("y", start = 0) +
+  geom_text_repel(aes(label = labels), 
+            position = position_stack(vjust = 0.5),
+            #direction = "both",
+            #force_pull = 1,
+            #force = 0.2,
+            color =  "Black",
+            size = 6) +
+  theme_void() +
+  xlim(0.5, 2.5) +
+  annotate(geom = 'text', x = 0.5, y = 0, label = "Sex", size=11) +
+  theme(legend.position = c(0.5, 0.05),
+        legend.direction = "horizontal",
+        legend.spacing.y = unit(0.5, "cm"),
+        legend.title = element_blank(),
+        legend.key.size = unit(0.5, 'cm'),
+        legend.text = element_text(size=12),
+        plot.margin = margin(c(0, 0, 0, 0), "cm")) +
+  scale_fill_brewer(palette="Purples", direction = -1, limits = c("Male", "Female", "Both","Unknown"))
+sex_fig3
+
+```
+
+```{r Figure 3-Age, include=FALSE, fig.width=4.2}
+Age <- My_data %>%
+            group_by(Age) %>%
+              count() %>%
+                ungroup() %>%
+                  mutate(perc =`n`/sum(`n`)) %>%
+                    arrange(perc) %>%
+                     mutate( labels = scales::percent(perc))
+Age_fig3<-ggplot(Age, aes(x=1.8, y=perc , fill=reorder(Age,perc))) +
+  geom_bar (width = 1, stat = "identity", color = "white") +
+  coord_polar("y", start = 0) +
+  geom_text_repel(aes(label = labels),
+            position = position_stack(vjust = 0.5),
+            direction = "both",
+            force_pull = 0.8,
+            force = 0.1,
+            color =  "Black",
+            size = 6) +
+  theme_void() +
+  xlim(0.5, 2.5) +
+  annotate(geom = 'text', x = 0.5, y = 0, label = "Age", size=11) +
+  theme(legend.position = c(0.5, 0.05),
+        legend.direction = "horizontal",
+        legend.title = element_blank(),
+        legend.key.size = unit(0.5, 'cm'),
+        legend.text = element_text(size=12),
+        plot.margin = margin(c(0, 0, 0, 0), "cm")) +
+  scale_fill_brewer(palette="Blues", direction = -1, limits = c("<9 weeks", "Adults<12 months", "Unknown", "Adults>12 months")) 
+  #scale_fill_discrete(labels=c("<9 wks", "Adults< 12 mos", "Adults> 12 mos", "Unknown"))
+Age_fig3
+```
+
+```{r Figure 3-stress, include=FALSE, fig.width=4.2}
+
+#Changing the continuous variable LgC into a categorical
+My_data$stress_mod <-  cut(My_data$LgC, 
+               breaks = c(1.9,4,6,8,10),
+               labels = c("2-4 wks","4-6 wks", "6-8 wks", ">8 wks"))
+
+Stress <- My_data %>%
+            group_by(stress_mod) %>%
+              count() %>%
+                ungroup() %>%
+                  mutate(perc =`n`/sum(`n`)) %>%
+                    arrange(perc) %>%
+                     mutate( labels = scales::percent(perc, accuracy = 0.1))
+
+Stress
+Stress_fig3<-ggplot(Stress, aes(x=1.8, y=perc , fill=reorder(stress_mod,perc))) +
+  geom_bar (width = 1, stat = "identity", color = "white") +
+  coord_polar("y", start = 0) +
+  geom_text_repel(aes(label = labels),
+            position = position_stack(vjust = 0.5),
+            direction = "y",
+            force = 0.05,
+            #force_pull = 2,
+            color =  "Black",
+            size = 6) +
+  theme_void() +
+  xlim(0.5, 2.5) +
+  annotate(geom = 'text', x = 0.5, y = 0, label = "Stress", size=11) +
+  theme(legend.position = c(0.5, 0.05),
+        legend.direction = "horizontal",
+        legend.title = element_blank(),
+        legend.key.size = unit(0.5, 'cm'),
+        legend.text = element_text(size=12)) +
+  scale_fill_brewer(palette="OrRd",direction = -1, limits = c("2-4 wks", "4-6 wks", "6-8 wks",">8 wks")) 
+  Stress_fig3
+```
+
+## Figure 3B
+
+```{r Sweet-fig4, include=FALSE}
+My_data$concentration_mod <- My_data$concentration
+My_data[175,29] <- 39 
+My_data$concentration_mod<-cut(My_data$concentration_mod, 
+               breaks = c(0,0.02,0.1,0.99,1.9,2.9,30,40),
+               labels = c("0.02%","0.1%","<1%","1%", "2%", ">2%", "unknown"))
+
+Sweet <- My_data %>%
+            group_by(Ts,concentration_mod) %>%
+              count() 
+                 
+colnames(Sweet)[1] = "Sweet"
+Sweet
+#saving the plots in separate because otherwise it only saves the pie
+ts_fig4_donut<-PieDonut(Sweet, aes(Sweet, count=n),
+         r0=0.45, 
+         r2=1.35,
+         titlesize=8,
+         labelposition=0,
+         explode = 1,
+         explodePos = 0.05,
+         explodeDonut = TRUE) +
+         theme(panel.border = element_blank())
+ts_fig4_pie<-PieDonut(Sweet, aes(Sweet, concentration_mod, count=n),
+         r0=0.45, 
+         r2=1.35,
+         titlesize=8,
+         labelposition=0,
+         explode = 1,
+         explodePos = 0.05,
+         explodeDonut = TRUE)+
+         theme(panel.border = element_blank())
+ts_fig4_aligned<- align_plots(ts_fig4_donut,ts_fig4_pie, align = "hv", axis = "tblr")
+ts_fig4 <- ggdraw(ts_fig4_aligned[[1]]) + draw_plot(ts_fig4_aligned[[2]])
+```
+
+```{r FWD-fig4, include=FALSE}
+My_data$Fwd_mod<-cut(My_data$FWd, 
+               breaks = c(-0.1,0.1,6),
+               labels = c("None","Deprivation"))
+My_data$LgSPT_mod<-cut(My_data$LgSPT, 
+               breaks = c(0,0.99,1.99,12,192),
+               labels = c("<1hr","1hr","2-12hrs",">12hrs"))
+
+SPT <- My_data %>%
+            group_by(Tt,Fwd_mod) %>%
+              count()
+            
+colnames(SPT)[1] = "Test"
+SPT
+tt_fig4_pie<-PieDonut(SPT, aes(Test,Fwd_mod, count=n),
+         r0=0.40, 
+         r2=1.35,
+         titlesize=8,
+         labelposition=0,
+         explode = 1,
+         explodePos = 0.05,
+         explodeDonut = TRUE)+
+         theme(panel.border = element_blank())
+tt_fig4_donut<-PieDonut(SPT, aes(Test, count=n),
+         r0=0.40, 
+         r2=1.35,
+         titlesize=8,
+         labelposition=0,
+         explode = 1,
+         explodePos = 0.05,
+         explodeDonut = TRUE)+
+         theme(panel.border = element_blank())
+tt_fig4_aligned<- align_plots(tt_fig4_donut,tt_fig4_pie, align = "hv", axis = "tblr")
+tt_fig4 <- ggdraw(tt_fig4_aligned[[1]]) + draw_plot(tt_fig4_aligned[[2]])
+
+depri<- My_data %>%
+           group_by(Fwd_mod,LgSPT_mod) %>%
+              count()
+depri
+colnames(depri)[1] = "FWD"
+Fwd_fig4_pie<-PieDonut(depri, aes(FWD, LgSPT_mod, count=n),
+         r0=0.35, 
+         r2=1.45,
+         titlesize=8,
+         labelposition=0,
+         explode = 1,
+         explodePos = 0.05,
+         explodeDonut = TRUE)+
+         theme(panel.border = element_blank())
+Fwd_fig4_donut<-PieDonut(depri, aes(FWD, count=n),
+         r0=0.35, 
+         r2=1.45,
+         titlesize=8,
+         labelposition=0,
+         explode = 1,
+         explodePos = 0.05,
+         explodeDonut = TRUE)+
+         theme(panel.border = element_blank())
+Fwd_fig4_aligned<- align_plots(Fwd_fig4_donut,Fwd_fig4_pie, align = "hv", axis = "tblr")
+Fwd_fig4 <- ggdraw(Fwd_fig4_aligned[[1]]) + draw_plot(Fwd_fig4_aligned[[2]])
+
+```
+
+```{r outcome-fig4, include=FALSE}
+outcome <- My_data %>% mutate(Unit = replace(Unit, Unit %in% c("g","mL"),"Intake"))
+outcome <- outcome %>% mutate(Unit = replace(Unit, Unit %in% c("g/Kg","mL/Kg"),"Corrected"))
+outcome <- outcome %>% mutate(Unit = replace(Unit, Unit %in% c("Ratio", "other", "% of baseline"),"Other"))
+outcome <- outcome %>% mutate(Unit = replace(Unit, Unit == "%","Preference"))
+
+Out <- outcome %>%
+            group_by(Unit) %>%
+              count()
+colnames(Out)[1] = "Outcome"
+Out
+out_fig4_donut<-PieDonut(Out, aes(Outcome, count=n),
+         r0=0.55, 
+         r1=1.2,
+         titlesize=8,
+         labelposition=0,
+         explode = c(1,2,3),
+         explodePos = 0.05,
+         explodeDonut = TRUE)+
+         theme(panel.border = element_blank())
+out_fig4_donut
+
+```
+
+## Figure 3 combined
+
+```{r Fig3, echo=FALSE,  fig.height=3, fig.width=10}
+
+#Combining the figures of model and test description into one 
+library(cowplot)
+Fig3<-plot_grid(str_fig3 ,Age_fig3, sex_fig3, Stress_fig3, Fwd_fig4,ts_fig4, out_fig4_donut,
+          labels = c("A","B","C","D","E","F","G"),
+          ncol = 4,
+          nrow = 2)
+Fig3
+```
+
+## Quality of reporting 
+
+```{r  echo=FALSE, fig.height=6, fig.width=10}
+
+QR = data.frame("Item" = c("EA", "SD", "SS", "A","B", "EP","OC", "SM","R","E"),
+                "Percentage" = c(87,79,5,46,5,48,95,80,46,27))
+QR$Item <- factor(QR$Item, levels = c("OC","EA", "SM","SD","EP","A","R","E","SS","B"))
+ggplot(QR, aes(x=Item, y=Percentage, fill=Item)) +
+ geom_bar(stat="identity", width=0.6, colour="orange") +
+ theme_pubclean(base_size = 18) +
+ xlab("Quality of reporting (Item)") +
+ ylab("Percentage of studies") +
+ geom_text(aes(label=Percentage), vjust=-0.5, colour="black", size=5) + 
+ theme(legend.position = "right", axis.title.y = element_text(vjust = +3, size=18)) +
+ theme(legend.background = element_rect(colour = "lightgray")) +
+ scale_fill_discrete(name= "Item", labels = c("Definition of outcome","Experimental animals", "Statistical methods", "Study design", "Experimental procedures","Allocation", "Results", "Exclusions", "Sample size", "Blinding")) +
+theme(axis.title.x = element_text(vjust = 0, size=22)) +
+theme(axis.title.y = element_text(vjust = 1, size=22)) + 
+theme(axis.text.x = element_text(vjust=2, size=18))
+
+```
+
+# Data synthesis
+
+## Libraries 
+
+```{r}
+library(meta)
+library(dmetar)
+```
+
+## Sucrose preference test in stressed rats
+
+```{r}
+#creating function to adjust p.values when they are too small
+
+pval <- function(x){
+  if (x < .0001) return(paste('<', '.0001'))
+  if (x < .001) return(paste('<', '.001'))
+  if (x < .01) return(paste('>', '.01'))
+  paste('=', myround(x, 3))   # 3 = no. of digits to round p value to if .001 < p < .250.
+}
+
+REM_Q1<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = DataQ1,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE)
+
+svg(file = "forestplot_q1.svg", width = 4, height = 8.5)
+forest.meta(REM_Q1,
+            sortvar = TE,
+            prediction = FALSE,
+            fs.heading = 0,
+            plotwidth = "8cm",
+            leftcols = FALSE,
+            rightcols = FALSE,
+            bottom.lr = FALSE,
+            spacing = 0.2,
+            xlim = c(-40,10),
+            col.diamond = "black",
+            col.diamond.lines = "black",
+            col.square = "RoyalBlue",
+            squaresize = 0.4,
+            col.predict = "red")
+dev.off()
+F_Q1<- cowplot::ggdraw() + cowplot::draw_image("forestplot_q1.svg")
+
+```
+
+### Caloric value of the solution
+
+```{r}
+Database_alt <- read_excel("Database_alt.xlsx")
+My_alt<-Database_alt
+
+#filtering those studies that reported data on saccharin and sucrose for the same animals (3 experiments-- Those marked as CS
+
+colnames(My_alt)[12] = "concentration"
+Sacc_alt <- My_alt[c(5,23,25),]
+Data_CC <- rbind(DataQ1,Sacc_alt)
+
+SG_CC<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = Data_CC,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE,
+                   byvar = Ts)
+svg(file = "SG_CC.svg", width = 8.3, height = 2.6)
+forest.meta(SG_CC,
+            layout = "subgroup", 
+            calcwidth.tests = TRUE,
+            hetstat = FALSE,
+            #calcwidth.hetstat = TRUE,
+            sortvar = TE,
+            prediction = FALSE,
+            test.subgroup.random = TRUE,
+            subgroup.name = NULL,
+            pooled.totals = FALSE,
+            #lab.e = "Stressed",
+            #lab.c = "Control",
+            colgap.left = "0.7cm",
+            colgap.forest.left = "0.5cm",
+            print.byvar = FALSE,
+            #label.left = "Decreased preference",
+            xlim = c(-4,2),
+            col.diamond.random = "black",
+            col.random = "darkblue",
+            col.by = "darkblue")
+dev.off()
+SG_CC_fig<- cowplot::ggdraw() + cowplot::draw_image("SG_CC.svg")
+```
+
+### Total liquid Intake
+
+```{r}
+#Fltering Q1
+Data_Q1_2B<-dplyr::filter(DataQ1, Unit%in%c("mL","g","%") & Tt%in%c("Two-Bottles"))
+#Filtering My_alt
+Data_Alt_LI<-dplyr::filter(My_alt, Unit%in%c("mL","g") & Tt%in%c("Two-Bottles"))
+#combining databases
+Data_LI<- rbind(Data_Q1_2B, Data_Alt_LI)
+#grouping grams and ml under the intake umbrella
+Data_LI2 <- Data_LI %>% mutate(Unit = replace(Unit, Unit == "g","Intake"))
+Data_LI2 <- Data_LI2 %>% mutate(Unit = replace(Unit, Unit == "mL","Intake"))
+#Analysis
+SG_LI<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                  n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = Data_LI2,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE,
+                 warn = FALSE,
+                 byvar = Unit)
+svg(file = "SG_LI.svg", width = 8.3, height = 2.5)
+forest.meta(SG_LI,
+            layout = "subgroup", 
+            calcwidth.tests = TRUE,
+            hetstat = FALSE,
+            #calcwidth.hetstat = TRUE,
+            sortvar = TE,
+            prediction = FALSE,
+            test.subgroup.random = TRUE,
+            subgroup.name = NULL,
+            pooled.totals = FALSE,
+            #lab.e = "Stressed",
+            #lab.c = "Control",
+            colgap.left = "0.7cm",
+            colgap.forest.left = "0.5cm",
+            print.byvar = FALSE,
+            #label.left = "Decreased preference",
+            xlim = c(-4,2),
+            col.diamond = "black",
+            col.random = "darkblue",
+            col.by = "darkblue",
+            smlab = "")
+dev.off()
+SG_LI_fig<- cowplot::ggdraw() + cowplot::draw_image("SG_LI.svg")
+```
+
+```{}
+```
+
+### Body weight
+
+```{r}
+#Filtering Q1
+Data_Q1_W<-dplyr::filter(DataQ1, Unit%in%c("g/Kg","%","mL/Kg") & Ts%in%c("Sucrose"))
+#Filtering My_alt
+Data_Alt_W<-dplyr::filter(My_alt, Unit%in%c("mL/Kg","g/Kg") & Ts%in%c("Sucrose"))
+#combining databases
+Data_W<- rbind(Data_Q1_W, Data_Alt_W)
+#grouping grams and ml under the intake umbrella
+Data_W2 <- Data_W %>% mutate(Unit = replace(Unit, Unit == "g/Kg","Corrected"))
+Data_W2 <- Data_W2 %>% mutate(Unit = replace(Unit, Unit == "mL/Kg","Corrected"))
+#Analysis
+SG_W<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = Data_W2,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE,
+                 warn = FALSE,
+                 byvar = Unit)
+svg(file = "SG_W.svg", width = 8.3, height = 2.8)
+forest.meta(SG_W,
+            layout = "subgroup", 
+            calcwidth.tests = TRUE,
+            hetstat = FALSE,
+            #calcwidth.hetstat = TRUE,
+            sortvar = TE,
+            prediction = FALSE,
+            test.subgroup.random = TRUE,
+            subgroup.name = NULL,
+            pooled.totals = FALSE,
+            #lab.e = "Stressed",
+            #lab.c = "Control",
+            colgap.left = "0.7cm",
+            colgap.forest.left = "0.5cm",
+            print.byvar = FALSE,
+            label.left = "Decreased preference",
+            xlim = c(-4,2),
+            col.diamond = "black",
+            col.random = "darkblue",
+            col.by = "darkblue",
+            smlab = "")
+dev.off()
+SG_W_fig<- cowplot::ggdraw() + cowplot::draw_image("SG_W.svg")
+```
+
+```{}
+```
+
+## Figure 4
+
+```{r}
+B<-plot_grid(SG_CC_fig, SG_LI_fig, SG_W_fig,
+          labels = c("B","C","D"),
+          align = "v", 
+          axis = "b",
+          nrow = 3,
+          label_size = 12)
+Fig7<-plot_grid(F_Q1, B,
+          labels = c("A",""),
+          rel_widths = c(1,2),
+          label_size = 12)
+```
+
+## Other sources of variability
+
+```{r strain-het}
+#filtering strains that have more than 4 studies 
+Het_Str<-dplyr::filter(DataQ1, Str%in%c("Wistar","Sprague-Dawley"))
+SG_Str<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = Het_Str,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE,
+                 warn = FALSE,
+                 byvar = Str)
+
+```
+
+```{r sex-het}
+Het_Sex<-dplyr::filter(DataQ1, sex%in%c("Male","Female"))
+Het_Sex$sex<- factor(Het_Sex$sex, levels = c("Male", "Female"))
+
+SG_Sex<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = Het_Sex,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE,
+                 warn = FALSE,
+                 byvar = sex)
+
+```
+
+```{r}
+Het_Age<-dplyr::filter(DataQ1, Age%in%c("<9 weeks","Adults<12 months"))
+Het_Age$Age<- factor(Het_Age$Age, levels = c("<9 weeks", "Adults<12 months"))
+
+SG_Age<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = Het_Age,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE,
+                 warn = FALSE,
+                 byvar = Age)
+```
+
+```{r Photoperiod -het}
+
+Het_Circ<-dplyr::filter(DataQ1, Cp%in%c("Light","Dark","Both"))
+Het_Circ$Cp<- factor(Het_Circ$Cp, levels = c("Both", "Dark", "Light"))
+
+SG_Circ<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = Het_Circ,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE,
+                 warn = FALSE,
+                 byvar = Cp)
+
+```
+
+```{r}
+#creating the plot
+library(forestplot)
+Forestplot_SG_data <- read_excel("Forestplot_SG_data.xlsx")
+data <-Forestplot_SG_data
+subgps <- c(3,4,7,8,11,12,15,16,17)
+data$Variable[subgps] <- paste("",data$Variable[subgps]) 
+tabletext <- cbind(c("Subgroup","\n",data$Variable), 
+                    c("n","\n",data$Exp), 
+                    c("Het (%)","\n",data$Het), 
+                    c("p Value","\n",data$pv))
+pdf(file = "forestphet.pdf")
+forestplot(labeltext=tabletext, graph.pos=4, 
+           mean=c(NA,NA,data$Estimate), 
+           lower=c(NA,NA,data$Low), upper=c(NA,NA,data$High),
+           grid=TRUE,
+           line.margin=unit(4,"mm"),
+           xlab="<----Decreased preference----",
+                      txt_gp=fpTxtGp(label=gpar(cex=1.25),
+                              ticks=gpar(cex=1.1),
+                              xlab=gpar(cex = 1.2),
+                              title=gpar(cex = 1.2)),
+           col=fpColors(box="black", lines="black", zero = "gray50"),
+           zero=0, cex=0.9, lineheight =unit(6.5,"mm"), boxsize=0.4, colgap=unit(3,"mm"),
+           lwd.ci=2, ci.vertices=TRUE, ci.vertices.height = 0.3,
+           hrzl_lines=list("2" = gpar(lwd=0.5, col="#99999922"), 
+                          "6" = gpar(lwd=80, lineend="butt", columns=c(1:5), col="#99999940"),
+                          "14" = gpar(lwd=80, lineend="butt", columns=c(1:5), col="#99999940")))
+dev.off()
+```
+
+### regressions
+
+```{r}
+MR_Q1_LS<-metareg(REM_Q1, ~LgC)
+MR_Q1_ROB<-metareg(REM_Q1, ~RoB)
+```
+
+### Length of deprivation
+
+Importing the database with the new data added to Q1 database
+
+```{r}
+#importing my main database
+library(readxl)
+Database_LD <- read_excel(file.path(getwd(), "Article", "DataQ1_plusLFWd.xlsx"))
+Extra_data <-Database_LD
+```
+
+Doing a metaregression for LFWD
+
+```{r}
+REM_FWD<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = Extra_data,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE)
+
+MR_extradata<-metareg(REM_FWD, ~FWd)
+#Making the bubble plot
+
+bubble(MR_extradata,
+               studlab = FALSE, 
+               ylim = c(-5,2),
+               xlim = c(0,25),
+               xlab = "Length of food and water deprivation (h)",
+               ylab = "Effect on SPT outcome (SMD)",
+               cex = "common",
+               col.line = "royal blue",
+               pch = 21,
+               col = "darkblue",
+               bg = "orange",
+               lwd = 3,
+               regline = TRUE,
+               ref = NA,
+               cex.lab=1.8, cex.axis=1.5, cex.main=1.5, cex.sub=1.5)
+```
+
+Accounting for confounding factors (type of sweet and length of stress)
+
+```{r}
+#Subsetting the data from Q1 of studies that used sucrose 
+Extra_data_sucrose<-dplyr::filter(Extra_data,Ts%in%c("Sucrose"))
+#Running the REM in the subsetted data
+REM_FWD_Sucr<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = Extra_data_sucrose,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE)
+#Running the multi- metaregression with FWd and LgC as predictors
+MR_extradata_Sucr<-metareg(REM_FWD_Sucr, ~FWd+LgC)
+```
+
+## Sucrose preference test in treated rats
+
+```{r}
+#separating by Question
+DataQ2<-dplyr::filter(My_data,Question%in%c("Q2"))
+
+REM_Q2<- metacont(n.e = Nt,
+                   mean.e = Mt,
+                   sd.e = St,
+                   n.c = Ne,
+                   mean.c = Me,
+                   sd.c = Se,
+                   studlab = StudyID,
+                   data = DataQ2,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE)
+forest.meta(REM_Q2,
+            sortvar = TE,
+            prediction = TRUE,
+            label.right = "Increased preference",
+            lab.e = "Treated",
+            lab.c = "Stressed",
+            leftlabs = c("Study","n","Mean","SD","n","Mean","SD"),
+            digits.sd = 1,
+            digits.mean = 1,
+            xlim = c(-1,5.5),
+            col.diamond = "black",
+            col.diamond.lines = "black",
+            col.square = "orange",
+            col.predict = "red")
+```
+
+### Regressions
+
+```{r}
+MR_Q2_AdT<-metareg(REM_Q2, ~LgT)
+MR_Q2_LgC<-metareg(REM_Q2, ~LgC)
+MR_Q2_fWd<-metareg(REM_Q2, ~FWd)
+MR_Q2_ROB<-metareg(REM_Q2, ~RoB)
+```
+
+## Publication bias
+
+```{r Egger q1}
+ER_Q1<-metabias(REM_Q1, method.bias = "Pustejovsky")
+#Funnel plot of mean difference of studies reporting preference
+#Extracting the experiments reporting preference (Q1)
+preference_Q1<-dplyr::filter(DataQ1,Unit%in%c("%"))
+#Creating the meta object that calculates the MD 
+Preference<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = preference_Q1,
+                   sm = "MD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE)
+#Creating the funnel plot
+pdf(file = "preference.pdf")
+#adding space to the left of the plot
+par(mar=c(5.1,6,4.1,2.1))
+funnel.meta(Preference,
+            studlab = FALSE,
+            xlim = c(-70,40),
+            ylim = c(18,0),
+            col.random = "Blue")
+dev.off()
+#Running the normal Egger´s regression 
+ER_preference<-metabias(Preference, method.bias = "Egger")
+ER_preference
+
+
+```
+
+# Supplementary material
+
+```{}
+```
+
+## Additional characteristics of included experiments
+
+```{r}
+#importing my database
+Database_Main <- read_excel("Database_Main.xlsx")
+My_data <-Database_Main
+
+My_data$LgSPT_mod<-cut(My_data$LgSPT, 
+               breaks = c(0,23,192),
+               labels = c("<24hrs",">24hrs"))
+
+photo<- My_data %>%
+           group_by(LgSPT_mod, Cp) %>%
+              count()
+
+colnames(photo)[2] = "Photoperiod"
+#photo
+photo2<-dplyr::filter(photo,LgSPT_mod%in%c("<24hrs"))
+#photo2
+cp_figS1_donut<-PieDonut(photo2, aes(Photoperiod, count=n),
+         r0=0.6, 
+         r1=1.2,
+         titlesize=8,
+         labelposition=0)+
+         theme(panel.border = element_blank())
+cp_figS1_donut
+```
+
+## full forest plot
+
+```{r }
+pdf(file='forestplot__Q1_all.pdf', width= 12.5 , height = 38,)
+forest.meta(REM_Q1,
+            sortvar = TE,
+            prediction = TRUE,
+            test.overall.random = TRUE,
+            studlab = TRUE,
+            leftcols = c("studlab","n.e","mean.e","sd.e","n.c","mean.c","sd.c"),
+            rightcols = c("effect.ci","w.random"),
+            colgap.forest.left = "3mm",
+            colgap.left = "3mm",
+            label.left = "Decreased preference",
+            lab.e = "Stressed",
+            lab.c = "Control",
+            leftlabs = c("Experiment","N","Mean","SD","N","Mean","SD"),
+            digits.mean = 1,
+            digits.sd = 2,
+            xlim = c(-40,10),
+            col.diamond = "black",
+            col.diamond.lines = "black",
+            col.square = "orange",
+            squaresize = 0.5,
+            col.predict = "red",
+            hetstat = "random")
+dev.off()
+
+```
+
+## pairwise comparisons 
+
+### intake 
+
+```{r}
+
+preference_pw<-read_xlsx("Preference_pairwise.xlsx")
+intake_pw<-read_xlsx("Intake_pairwise.xlsx")
+# calculating Spooled preference
+s_pooled_p <-  sqrt(
+  (((preference_pw$Ne-1)*preference_pw$Se^2) + ((preference_pw$Nc-1)*preference_pw$Sc^2))/
+    ((preference_pw$Ne-1)+(preference_pw$Nc-1))
+)
+# calculating Spooled intake
+s_pooled_i <-  sqrt(
+  (((intake_pw$Ne-1)*intake_pw$Se^2) + ((intake_pw$Nc-1)*intake_pw$Sc^2))/
+    ((intake_pw$Ne-1)+(intake_pw$Nc-1))
+)
+
+#creating the variables for the dataframe 
+StudyID <- preference_pw$StudyID
+# Data of preference is "e"
+Ne <- (preference_pw$Nc+preference_pw$Ne)/2
+Me<-(preference_pw$Me-preference_pw$Mc)/s_pooled_p
+Se <- s_pooled_p*sqrt((1/preference_pw$Ne)+(1/preference_pw$Nc))
+# Data of preference is "c"
+Nc <- (intake_pw$Nc+intake_pw$Ne)/2
+Mc<-(intake_pw$Me-intake_pw$Mc)/s_pooled_i
+Sc <- s_pooled_i*sqrt((1/intake_pw$Ne)+(1/intake_pw$Nc))
+
+LI_PW <- data.frame(StudyID,Ne,Me,Se,Nc,Mc,Sc)
+REM_LI_PW<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = LI_PW,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = TRUE,
+                   comb.random =FALSE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE)
+forest.meta(REM_LI_PW,
+            sortvar = TE,
+            prediction = FALSE,
+            label.right = "Favours preference",
+            lab.e = "Preference",
+            lab.c = "Intake",
+            leftlabs = c("Study","n","SMD","SE","n","SMD","SE"),
+            digits.sd = 1,
+            digits.mean = 1,
+            xlim = c(-2.5,2.5),
+            col.diamond = "black",
+            col.diamond.lines = "black",
+            col.square = "orange",
+            col.predict = "red")
+```
+
+### Body weight
+
+```{r}
+p_weight_pw<-read_xlsx("Pref_weight_pairwise.xlsx")
+corrected_pw<-read_xlsx("corrected_weight_pairwise.xlsx")
+# calculating Spooled preference
+s_pooled_p_w<-  sqrt(
+  (((p_weight_pw$Ne-1)*p_weight_pw$Se^2) + ((p_weight_pw$Nc-1)*p_weight_pw$Sc^2))/
+    ((p_weight_pw$Ne-1)+(p_weight_pw$Nc-1))
+)
+# calculating Spooled intake
+s_pooled_c <-  sqrt(
+  (((corrected_pw$Ne-1)*corrected_pw$Se^2) + ((corrected_pw$Nc-1)*corrected_pw$Sc^2))/
+    ((corrected_pw$Ne-1)+(corrected_pw$Nc-1))
+)
+
+#creating the variables for the dataframe 
+Study <- p_weight_pw$StudyID
+# Data of preference is "e"
+Ne <- (p_weight_pw$Nc+p_weight_pw$Ne)/2
+Me<-(p_weight_pw$Me-p_weight_pw$Mc)/s_pooled_p_w
+Se <- s_pooled_p_w*sqrt((1/p_weight_pw$Ne)+(1/p_weight_pw$Nc))
+# Data of preference is "c"
+Nc <- corrected_pw$Nc+corrected_pw$Ne
+Mc<-(corrected_pw$Me-corrected_pw$Mc)/s_pooled_c
+Sc <- s_pooled_c*sqrt((1/corrected_pw$Ne)+(1/corrected_pw$Nc))
+
+W_PW <- data.frame(Study,Ne,Me,Se,Nc,Mc,Sc)
+REM_W_PW<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = Study,
+                   data = W_PW,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = TRUE,
+                   comb.random = FALSE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE)
+forest.meta(REM_W_PW,
+            sortvar = TE,
+            prediction = FALSE,
+            label.right = "Favours preference",
+            lab.e = "Preference",
+            lab.c = "Intake",
+            leftlabs = c("Study","n","SMD","SE","n","SMD","SE"),
+            digits.sd = 1,
+            digits.mean = 1,
+            xlim = c(-2.5,2.5),
+            col.diamond = "black",
+            col.diamond.lines = "black",
+            col.square = "orange",
+            col.predict = "red")
+```
+
+## Other sources of variability - Treated rats
+
+### Strain - Treated rats vs stress controls
+
+```{r}
+DataQ2<-dplyr::filter(My_data,Question%in%c("Q2"))
+Data_Q2_Str<-dplyr::filter(DataQ2, Str%in%c("Wistar","Sprague-Dawley"))
+SG_Q2_Str<- metacont(n.e = Nt,
+                   mean.e = Mt,
+                   sd.e = St,
+                   n.c = Ne,
+                   mean.c = Me,
+                   sd.c = Se,
+                   studlab = StudyID,
+                   data = Data_Q2_Str,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE,
+                 warn = TRUE,
+                 byvar = Str)
+forest.meta(SG_Q2_Str,
+            sortvar = TE,
+            prediction = TRUE,
+            label.right = "Increased preference",
+            lab.e = "Treated",
+            lab.c = "Stressed",
+            leftlabs = c("Study","n","Mean","SD","n","Mean","SD"),
+            print.byvar = FALSE,
+            col.by = "Black",
+            digits.sd = 1,
+            digits.mean = 1,
+            xlim = c(-2,5.5),
+            col.diamond = "black",
+            col.diamond.lines = "black",
+            col.square = "orange",
+            col.predict = "red",
+            subgroup.name = NULL)
+```
+
+### Class of antidepressant - Treated rats vs stress controls
+
+```{r}
+Data_Q2_AdC<-dplyr::filter(DataQ2, AdC%in%c("SSRI","Tricyclic"))
+SG_Q2_AdC<- metacont(n.e = Nt,
+                   mean.e = Mt,
+                   sd.e = St,
+                   n.c = Ne,
+                   mean.c = Me,
+                   sd.c = Se,
+                   studlab = StudyID,
+                   data = Data_Q2_AdC,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "DL",
+                   hakn = FALSE,
+                   prediction = TRUE,
+                 warn = TRUE,
+                 byvar = AdC)
+forest.meta(SG_Q2_AdC,
+            sortvar = TE,
+            prediction = TRUE,
+            label.right = "Increased preference",
+            lab.e = "Treated",
+            lab.c = "Stressed",
+            leftlabs = c("Study","n","Mean","SD","n","Mean","SD"),
+            print.byvar = FALSE,
+            col.by = "Black",
+            digits.sd = 1,
+            digits.mean = 1,
+            xlim = c(-2,5.5),
+            col.diamond = "black",
+            col.diamond.lines = "black",
+            col.square = "orange",
+            col.predict = "red",
+            subgroup.name = NULL)
+```
+
+### Publication bias
+
+```{r}
+ER_Q2<-metabias(REM_Q2, method.bias = "Pustejovsky")
+funnel.meta(REM_Q2,
+            studlab = FALSE,
+            xlim = c(-1,4),
+            ylim = c(1,0),
+            col.random = "Blue")
+```

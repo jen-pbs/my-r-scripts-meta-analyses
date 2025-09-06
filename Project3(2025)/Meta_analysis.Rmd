@@ -1,0 +1,1466 @@
+---
+title: "Meta_analysis"
+author: "JB"
+date: "2025-06-04"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_knit$set(root.dir = here::here()) # Using the 'here' package to set up the working directory to the root directory of my project
+Sys.setenv(LANGUAGE = "en") # Set the language to English
+```
+
+Loading all the packages needed
+```{r, message=FALSE}
+library(readxl) # For reading Excel files
+library(dplyr) # For data manipulation
+library(ggplot2) # For data visualization
+library(metafor) # For multilevel meta-analysis
+library(clubSandwich) # For robust variance estimation in the multilevel meta-analysis
+library(orchaRd) # For creating forest plots of multilevel metanalyses
+library(ggConvexHull) # For creating convex hulls in ggplot2
+library(cowplot) # For combining plots
+```
+
+# Meta-analysis
+This document provides the code used to conduct a multilevel meta-analysis with robust variance estimation (RVE) using the `metafor` and `ClubSandwich` packages in R. The analysis will be based on the macaque dataset that **DOES NOT** include effect sizes and their corresponding variances.
+The dataset is stored in the `Data` folder of our project.
+
+
+```{r data, message=FALSE}
+# Reading in the dataset
+My_data <- read_excel("Data/Meta_analysis_Data_R.xlsx")
+head(My_data) # displaying the first few rows of the dataset
+```
+
+Inspecting that all variables are assigned the correct data type
+
+```{r}
+sapply(My_data, class) # Displaying the class of each variable in the dataset
+```
+```{r}
+My_data$Me<-as.numeric(My_data$Me) # Converting the Me variable to numeric
+sapply(My_data, class)
+```
+
+## Conducting the multilevel meta-analysis
+
+We start by separating the dataset into positive and negative welfare-related behaviors. Be aware that this dataset contains both within-subject and between subject designs.
+
+```{r}
+# Separating the dataset into positive and negative welfare-related behaviors
+My_data_pos <- My_data %>% filter(Behavior == "Positive")
+My_data_neg <- My_data %>% filter(Behavior == "Negative")
+```
+
+### Positive behaviors
+
+Now we proceed to calculate the effect sizes and their variances for positive behaviors using the `escalc` function from the `metafor` package. The effect size is calculated as the standardized mean difference (SMD).
+
+```{r}
+# Calculating the effect sizes and their variances for positive behaviors
+Pos_ES <- escalc(measure = "SMD", 
+                 m1i = Me, # Mean of the experimental group
+                 sd1i = Se, # Standard deviation of the experimental group
+                 n1i = Ne,  # Sample size of the experimental group
+                 m2i = Mc, # Mean of the control group
+                 sd2i = Sc, # Standard deviation of the experimental group
+                 n2i = Nc,  # Sample size of the experimental group
+                 data = My_data_pos)
+```
+
+The effect sizes and their variances for positive behaviors are stored in the `Pos_ES` object under the name **yi** and **vi** respectively. 
+
+We can now proceed to conduct the multilevel meta-analysis using the `rma.mv` function from the `metafor` package. We will use the robust variance estimation (RVE) method from the `clubSandwich` package.
+
+```{r}
+# Conducting the multilevel meta-analysis for positive behaviors
+Pos_MA <- rma.mv(yi = yi, # Calculated Effect sizes
+                 V = vi, # Variances of the effect sizes
+                 random = ~ 1 | Study/Experiment_ID, # Random effects structure with the specification of level 2 and 3
+                 test = "t", # Use t- and F-distributions for making inferences (similar to the Knapp-Hartung method but without the adjustment to the standard errors of the estimated model coefficients)
+                 method = "REML", # Restricted Maximum Likelihood estimation
+                 dfs = "contain", # uses an improved method for approximating the degrees of freedom of the t- and F-distributions.
+                 data = Pos_ES) # our Data
+Pos_MA
+```
+
+Now we will wrap our MA object in the `clubSandwich` function to obtain robust variance estimates.
+
+```{r}
+Pos_MA_RVE <- robust(Pos_MA, # our multilevel meta-analysis object
+                     cluster = Study,
+                     clubSandwich = TRUE, # Using the clubSandwich package for robust variance estimation
+                     digits = 4) # Setting the number of digits to display in the results
+Pos_MA_RVE
+```
+Now we will calculate i2 values for both within and between study heterogeneity using the guidance given in the documentation of the `metafor` package, which can be found here <https://www.metafor-project.org/doku.php/tips:i2_multilevel_multivariate>.
+
+
+```{r}
+#Creating the function to calculate the I2 values
+i2_multilevel <- function(model) {
+  W <- diag(1/model$vi)
+  X <- model.matrix(model) 
+  P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W 
+  total_variance <- sum(model$sigma2) + (model$k - model$p) / sum(diag(P)) 
+  within_study_variance <- model$sigma2[2] 
+  between_study_variance <- model$sigma2[1] 
+  
+  i2_within <- 100 * within_study_variance / total_variance
+  i2_between <- 100 * between_study_variance / total_variance
+  
+  return(paste("The within-study variance (I^2 Level 2) is:", round(i2_within, 2), "%. The between-study variance (I^2 Level 3) is:", round(i2_between, 2), "%."))
+}
+
+i2_multilevel(Pos_MA_RVE)
+```
+Now confirming it worked
+```{r}
+W <- diag(1/Pos_MA_RVE$vi)
+X <- model.matrix(Pos_MA_RVE)
+P <- W - W %*% X %*% solve(t(X) %*% W %*% X) %*% t(X) %*% W
+100 * sum(Pos_MA_RVE$sigma2) / (sum(Pos_MA_RVE$sigma2) + (Pos_MA_RVE$k-Pos_MA_RVE$p)/sum(diag(P)))
+100 * Pos_MA_RVE$sigma2 / (sum(Pos_MA_RVE$sigma2) + (Pos_MA_RVE$k-Pos_MA_RVE$p)/sum(diag(P)))
+```
+
+This means that about 48.49% of the total variability in effect sizes is attributable to true differences between studies. This corresponds to the `sigma^2.1`. A negligible proportion of the total variability is due to true differences between experiments within the same study. This corresponds to the `sigma^2.2`, which was effectively zero. This means that 51.51% of the total variability in effect sizes for positive behaviors is attributable to sampling variance (or sampling error).
+
+Now we will create the forestplot
+```{r}
+#pdf(file = "Figures/forestplot_positive.pdf",
+    #width = 8,      
+    #height = 5)
+orchaRd::caterpillars(Pos_MA, group = "Study", xlab = "Standardised mean difference") 
+#dev.off()
+```
+
+Checking for outliers that deviate significantly from other observations, we can identify any outliers using the `rstudent` function from the `metafor` package. we will use a value > 3 (studentized residuals) to suggest a significant deviation. For a normal distribution, less than 1% of residuals would exceed ±3 by chance.
+
+```{r}
+# Identifying outliers in the multilevel meta-analysis for positive behaviors
+outliers_pos <- rstudent(Pos_MA) #cannot use with objects of class "robust.rma"
+# Creating the list of experiment IDs to put in the graph
+experiment_names <- paste0(Pos_ES$Experiment_ID, " - ", Pos_ES$Name)
+#saving as a png file
+#pdf(file = "Figures/outliers_positive.pdf",
+    #width = 8,      
+    #height = 5)     
+# plotting the residuals
+plot(outliers_pos$resid,
+     xlab = "Experiment Index",
+     ylab = "Studentized Residual",
+     main = "Studentized Residuals for positive behaviors",
+     ylim = c(-4, 10), # Setting y-axis limits to visualize outliers
+     pch = 19, # Solid circles
+     col = "blue" # Color of points
+)
+#defining the threshold to put labels in the outliers
+outlier_threshold <- 3 
+
+# Adding a grey horizontal line at 0
+abline(h = 0, col = "gray", lty = 2)
+# Adding a purple line for the thresholds
+abline(h = c(3, -3), col = "purple", lty = 2) # Threshold of 3 (more stringent)
+# Getting the indices of points above the threshold
+extreme_indices <- which(abs(outliers_pos$resid) > outlier_threshold) 
+
+if (length(extreme_indices) > 0) {
+  text(x = extreme_indices,
+       y = outliers_pos$resid[extreme_indices],
+       labels = experiment_names[extreme_indices], # Make sure experiment_names is defined
+       pos = ifelse(outliers_pos$resid[extreme_indices] > 0, 3, 1), # Position labels, if positive values it is put above the ata pont, if it is a negative value, it is placed below.
+       cex = 0.7,
+       col = "darkgreen")
+}
+#dev.off()
+```
+
+Three behaviors from Reinhardt (biggest positive effects) whose results were directly extracted from the papers.
+
+
+Next, we will check for influential cases (behaviors) that might be affecting the results of the meta-analysis. We can use the `influence` function from the `metafor` package to identify these cases.WE will follow the 3×mean(Cook’s D) rule to identify points that are significantly more influential than the average point in our specific dataset.
+
+
+```{r}
+# Identifying influential cases in the multilevel meta-analysis for positive behaviors
+influential_cases_pos <- cooks.distance(Pos_MA_RVE)
+# Calculating the mean of the Cook's Distances
+mean_cooks_D <- mean(influential_cases_pos)
+#Defining the threshold: 3 times the mean Cook's D
+threshold <- 3 * mean_cooks_D
+# Plotting Cook's Distances
+plot(influential_cases_pos,
+     type="o",
+     ylim=c(0, 0.5), # Setting y-axis limits to visualize influential cases
+     xlim = c(0,63), # setting the x-axis to give space for the labels
+     pch=19,
+     xlab="Observed Outcome",
+     ylab="Cook's Distance")
+# Getting the indices of points above the threshold
+influential_indices <- which(influential_cases_pos > threshold)
+# Adding text labels for these influential points
+text(x = influential_indices,
+    y = influential_cases_pos[influential_indices],
+    labels = experiment_names[influential_indices],
+    pos = c(3,3,2,1,4), # Position labels above the points (1=below, 2=left, 3=above, 4=right)
+    cex = 0.7, # Adjust text size
+    offset = 0.5 # Adjust distance from the point
+)
+```
+
+The calculated threshold was `r round(threshold, 3)`. The points above this threshold are considered influential cases and labeled in the graph. All five behaviors were extracted directly from the paper. None had a value above 0,5.
+
+Now checking **Studies** that are influential (level 3) in the multilevel meta-analysis. Same rule for calculating the threshold was applied
+
+```{r}
+# Identifying influential studies in the multilevel meta-analysis for positive behaviors
+influential_studies_pos <- cooks.distance(Pos_MA_RVE, cluster = Pos_ES$Study)
+Studies_names <- unique(Pos_ES$Study) # Getting the unique study names
+# Calculating the mean of the Cook's Distances
+mean_cooks_studies <- mean(influential_studies_pos)
+#Defining the threshold: 3 times the mean Cook's D
+threshold_S <- 3 * mean_cooks_studies
+#pdf(file = "Figures/influential_positive.pdf",
+    #width = 8,      
+    #height = 5)
+# Plotting Cook's Distances for studies
+plot(influential_studies_pos,
+     type="o",
+     ylim=c(0, 0.5), # Setting y-axis limits to visualize influential cases
+     pch=19,
+     xlab="Study index",
+     ylab="Cook's Distance")
+# Getting the indices of points above the threshold
+influentialS_indices <- which(influential_studies_pos > threshold_S)
+
+# Add text labels for these influential points
+text(x = influentialS_indices,
+    y = influential_studies_pos[influentialS_indices],
+    labels = Studies_names[influentialS_indices],
+    pos = 3, # Position labels above the points (1=below, 2=left, 3=above, 4=right)
+    cex = 0.7, # Adjust text size
+    offset = 0.5 # Adjust distance from the point
+)
+#dev.off()
+```
+
+The calculated threshold was `r round(threshold_S, 3)`. The points above this threshold are considered influential cases and labeled in the graph. None had a value above 0.5.
+
+Now we will conduct a **sensitivity analysis** by removing the influential studies identified in the previous step. 
+```{r}
+# Conducting the multilevel meta-analysis for positive behaviors without the influential studies
+Pos_ES_sens <- Pos_ES %>% 
+  filter(!(Study %in% Studies_names[influentialS_indices])) # Filtering out the influential studies
+Pos_MA_sens <- rma.mv(yi = yi, 
+                      V = vi, 
+                      random = ~ 1 | Study/Experiment_ID, 
+                      test = "t", 
+                      method = "REML", 
+                      dfs = "contain",
+                      data = Pos_ES_sens) # Using the filtered dataset
+Pos_MA_sens_RVE <- robust(Pos_MA_sens, 
+                           cluster = Study,
+                           clubSandwich = TRUE, 
+                           digits = 4) # Using the clubSandwich package for robust variance estimation
+Pos_MA_sens_RVE
+```
+
+Now we will conduct another **sensitivity analysis** by focusing only on those studies that did not have any sort of enrichment in the control condition.
+```{r}
+# Conducting the multilevel meta-analysis for positive behaviors without enrichment in the control condition
+Pos_MA_noEnr <- rma.mv(yi = yi, 
+                      V = vi, 
+                      random = ~ 1 | Study/Experiment_ID, 
+                      test = "t", 
+                      method = "REML", 
+                      dfs = "contain",
+                      data = Pos_ES[Pos_ES$Enrichment_C =="None",]) # Using the filtered dataset
+Pos_MA_noEnr_RVE <- robust(Pos_MA_noEnr, 
+                           cluster = Study,
+                           clubSandwich = TRUE, 
+                           digits = 4) # Using the clubSandwich package for robust variance estimation
+Pos_MA_noEnr_RVE
+```
+
+#### Subgroup analyses
+
+First we will begin with **species**
+```{r}
+# Conducting the multilevel meta-analysis for positive behaviors with species as a moderator
+Pos_MA_species <- rma.mv(yi = yi, 
+                          V = vi, 
+                          random = ~ 1 | Study/Experiment_ID, 
+                          mods = ~ Species, # Adding species as a moderator
+                          test = "t", 
+                          method = "REML", 
+                          dfs = "contain",
+                          data = Pos_ES)
+Pos_MA_species_RVE <- robust(Pos_MA_species, 
+                              cluster = Study,
+                              clubSandwich = TRUE, 
+                              digits = 4)
+Pos_MA_species_RVE
+```
+
+Now subgroup analysis for **sex**
+
+```{r}
+Pos_MA_sex <- rma.mv(yi = yi, 
+                     V = vi, 
+                     random = ~ 1 | Study/Experiment_ID, 
+                     mods = ~ Sex_C, # Adding sex as a moderator
+                     test = "t", 
+                     method = "REML", 
+                     dfs = "contain",
+                     data = Pos_ES[Pos_ES$Sex_C != "Unknown", ]) # Filtering out the group "unknown" from analysis
+Pos_MA_sex_RVE <- robust(Pos_MA_sex, 
+                              cluster = Study,
+                              clubSandwich = TRUE, 
+                              digits = 4)
+Pos_MA_sex_RVE
+
+```
+Mow for **type of facility**
+```{r}
+# Conducting the multilevel meta-analysis for positive behaviors with type of facility as a moderator
+Pos_MA_facility <- rma.mv(yi = yi, 
+                           V = vi, 
+                           random = ~ 1 | Study/Experiment_ID, 
+                           mods = ~ Facility, # Adding type of facility as a moderator
+                           test = "t", 
+                           method = "REML", 
+                           dfs = "contain",
+                           data = Pos_ES[Pos_ES$Facility != "Rescue center", ]) # Filtering out the only experiment that was in a rescue center from analysis
+Pos_MA_facility_RVE <- robust(Pos_MA_facility, 
+                                cluster = Study,
+                                clubSandwich = TRUE, 
+                                digits = 4)
+Pos_MA_facility_RVE
+```
+
+Now by **type of housing**
+
+```{r}
+# Conducting the multilevel meta-analysis for positive behaviors with type of housing as a moderator
+Pos_MA_housing <- rma.mv(yi = yi, 
+                          V = vi, 
+                          random = ~ 1 | Study/Experiment_ID, 
+                          mods = ~ Housing_C, # Adding type of housing as a moderator
+                          test = "t", 
+                          method = "REML", 
+                          dfs = "contain",
+                          data = Pos_ES[Pos_ES$Housing_C == Housing_E, ]) # Filtering out those in which the housing of the control condition and enriched condition were not the same
+Pos_MA_housing_RVE <- robust(Pos_MA_housing, 
+                               cluster = Study,
+                               clubSandwich = TRUE, 
+                               digits = 4)
+Pos_MA_housing_RVE
+```
+
+Now by **rearing condition**. Removing unknowns and indoor mother reared, as there is only one study with this condition.
+```{r}
+# Conducting the multilevel meta-analysis for positive behaviors with rearing condition as a moderator
+Pos_MA_rearing <- rma.mv(yi = yi, 
+                          V = vi, 
+                          random = ~ 1 | Study/Experiment_ID, 
+                          mods = ~ Rearing_C, # Adding rearing condition as a moderator
+                          test = "t", 
+                          method = "REML", 
+                          dfs = "contain",
+                          data = Pos_ES[Pos_ES$Rearing_C != "Unknown" & Pos_ES$Rearing_C != "Indoor mother-reared" , ]) # Filtering out the group "unknown" and "Indoor mother-reared" from analysis
+Pos_MA_rearing_RVE <- robust(Pos_MA_rearing, 
+                               cluster = Study,
+                               clubSandwich = TRUE, 
+                               digits = 4)
+Pos_MA_rearing_RVE
+```
+
+
+### Negative behaviors
+Now we will repeat the same steps for negative behaviors.
+
+```{r}
+# Calculating the effect sizes and their variances for negative behaviors
+Neg_ES <- escalc(measure = "SMD", 
+                 m1i = Me, # Mean of the experimental group
+                 sd1i = Se, # Standard deviation of the experimental group
+                 n1i = Ne,  # Sample size of the experimental group
+                 m2i = Mc, # Mean of the control group
+                 sd2i = Sc, # Standard deviation of the experimental group
+                 n2i = Nc,  # Sample size of the experimental group
+                 data = My_data_neg)
+```
+
+
+```{r}
+#I want to know which experiments have a NA yi or vi
+# sub-setting dataset to get only experiment_ID, name, yi and vi of the experiments with NA
+#NA_neg <- Neg_ES %>% 
+          #filter(is.na(yi)|is.na(vi)) %>% 
+          #select(Experiment_ID, Name, yi, vi) 
+#None!
+```
+
+Now we will conduct the multilevel meta-analysis for negative behaviors.
+```{r}
+Neg_MA <- rma.mv(yi = yi, 
+                 V = vi, 
+                 random = ~ 1 | Study/Experiment_ID, 
+                 test = "t", 
+                 method = "REML", 
+                 dfs = "contain",
+                 data = Neg_ES) 
+Neg_MA
+```
+
+Now we will wrap our MA object in the `clubSandwich` function to obtain robust variance estimates.
+```{r}
+Neg_MA_RVE <- robust(Neg_MA, 
+                     cluster = Study,
+                     clubSandwich = TRUE, 
+                     digits = 4)
+Neg_MA_RVE
+```
+Doing a **sensitivity analysis** by removing the behaviors for which we modified the data in order to be able to calculate their effect sizes: Erwin_1976_C2, Lam_1991_C1 & Lam_1991_C2, and Champoux_1990_ Self clasp:
+
+```{r}
+#creating the dataset without these behaviors
+Neg_removed <- Neg_ES %>% 
+  filter(!(Experiment_ID %in% c("Erwin_1976_C2", "Lam_1991_C1", "Lam_1991_C2")) & !(Experiment_ID %in% "Champoux_1990" & Name %in% "Self-clasp")) # Filtering out the experiments
+Neg_removed_sens <- rma.mv(yi = yi, 
+                      V = vi, 
+                      random = ~ 1 | Study/Experiment_ID, 
+                      test = "t", 
+                      method = "REML", 
+                      dfs = "contain",
+                      data = Neg_removed) # Using the filtered dataset
+Neg_removed_RVE <- robust(Neg_removed_sens, 
+                           cluster = Study,
+                           clubSandwich = TRUE, 
+                           digits = 4)
+Neg_removed_RVE
+```
+
+Now, We will calculate i2 values for both within and between study heterogeneity using our function `i2_multilevel`.
+
+```{r}
+i2_multilevel(Neg_MA_RVE)
+```
+Now the forest plot
+
+```{r}
+#pdf(file = "Figures/forestplot_negative.pdf",
+    #width = 8,      
+    #height = 5)
+orchaRd::caterpillars(Neg_MA, group = "Study", xlab = "Standardised mean difference")
+#dev.off()
+```
+
+Checking for outliers that deviate significantly from other observations. Threshold of 3 will be used
+
+```{r}
+# Identifying outliers in the multilevel meta-analysis for negative behaviors
+outliers_neg <- rstudent(Neg_MA) #cannot use with objects of class "robust.rma"
+# Creating the list of experiment IDs to put in the graph
+experiment_names_neg <- paste0(Neg_ES$Experiment_ID, " - ", Neg_ES$Name)
+#pdf(file = "Figures/outliers_negative.pdf",
+    #width = 8,      
+    #height = 5)
+plot(outliers_neg$resid,
+     xlab = "Experiment Index",
+     ylab = "Studentized Residual",
+     main = "Studentized Residuals for Outlier Detection",
+     ylim = c(-10, 10), # Setting y-axis limits to visualize outliers
+     xlim = c(0, 140), 
+     pch = 19, # Solid circles
+     col = "blue" # Color of points
+)
+# Adding a grey horizontal line at 0
+abline(h = 0, col = "gray", lty = 2)
+# Adding a purple lines for the thresholds 
+abline(h = c(3, -3), col = "purple", lty = 2) 
+#we will use the same outlier threshold of 3 from above 
+extreme_indices_neg <- which(abs(outliers_neg$resid) > outlier_threshold) 
+
+if (length(extreme_indices_neg) > 0) {
+  text(x = extreme_indices_neg,
+       y = outliers_neg$resid[extreme_indices_neg],
+       labels = experiment_names_neg[extreme_indices_neg], 
+       pos = ifelse(outliers_neg$resid[extreme_indices_neg] > 0, 3, 1), 
+       cex = 0.7,
+       col = "darkgreen")
+}
+#dev.off()
+```
+Three experiments: Oneill_1991, self-mouth, data extracted directly from the paper. Paterson, 2024-inactive, data directly extracted from the paper. Champoux_1990-self-clasp, data extracted directly from the paper, but the exposed has 0 values while the sd for the control group is 0, and was increased to 0.01 to be able to calculate the effect size.
+
+Now checking for influential behaviors that might be affecting the results of the meta-analysis. We can use the `influence` function from the `metafor` package to identify these cases.
+
+```{r}
+# Identifying influential cases in the multilevel meta-analysis for negative behaviors
+influential_cases_neg <- cooks.distance(Neg_MA_RVE)
+# Calculating the mean of the Cook's Distances
+mean_cooks_Neg <- mean(influential_cases_neg)
+#Defining the threshold: 3 times the mean Cook's D
+threshold_N <- 3 * mean_cooks_Neg
+plot(influential_cases_neg,
+     type="o",
+     ylim=c(0, 0.4), # Setting y-axis limits to visualize influential cases
+     xlim = c(0, 140),
+     pch=19,
+     xlab="Observed Outcome",
+     ylab="Cook's Distance")
+# Getting the indices of points above the threshold
+influential_indices_neg <- which(influential_cases_neg > threshold_N)
+# Add text labels for these influential points
+text(x = influential_indices_neg,
+     y = influential_cases_neg[influential_indices_neg],
+     labels = experiment_names_neg[influential_indices_neg],
+     pos = 3, # Position labels above the points (1=below, 2=left, 3=above, 4=right)
+     cex = 0.7, # Adjust text size
+     offset = 0.5 # Adjust distance from the point
+)
+```
+
+The calculated threshold was `r round(threshold_N, 3)`. The points above this threshold are considered influential cases and labeled in the graph.  None had a value above 0.5.
+
+Now checking the influential **studies** (level 3) in the multilevel meta-analysis.
+```{r}
+# Identifying influential studies in the multilevel meta-analysis for negative behaviors
+influential_studies_neg <- cooks.distance(Neg_MA_RVE, cluster = Neg_ES$Study)
+Studies_names_neg <- unique(Neg_ES$Study) # Getting the unique study names
+#pdf(file = "Figures/influential_negative.pdf",
+    #width = 8,      
+    #height = 5)
+plot(influential_studies_neg,
+     type="o",
+     ylim=c(0, 0.4), # Setting y-axis limits to visualize influential cases
+     pch=19,
+     xlab="Study index",
+     ylab="Cook's Distance")
+# Calculating the mean of the Cook's Distances
+mean_cooks_studies_neg <- mean(influential_studies_neg)
+#Defining the threshold: 3 times the mean Cook's D
+threshold_NS <- 3 * mean_cooks_studies_neg
+# Getting the indices of points above the threshold
+influentialS_indices_neg <- which(influential_studies_neg > threshold_NS)
+# Add text labels for these influential points
+text(x = influentialS_indices_neg,
+    y = influential_studies_neg[influentialS_indices_neg],
+    labels = Studies_names_neg[influentialS_indices_neg],
+    pos = 3, # Position labels above the points (1=below, 2=left, 3=above, 4=right)
+    cex = 0.7, # Adjust text size
+    offset = 0.5 # Adjust distance from the point
+)
+#dev.off()
+```
+
+**Sensitivity analysis** without these influential studies
+```{r}
+# Conducting the multilevel meta-analysis for negative behaviors without influential studies
+Neg_ES_sens <- Neg_ES %>% 
+  filter(!(Study %in% Studies_names_neg[influentialS_indices_neg])) # Filtering out the influential studies
+Neg_MA_sens <- rma.mv(yi = yi, 
+                      V = vi, 
+                      random = ~ 1 | Study/Experiment_ID, 
+                      test = "t", 
+                      method = "REML", 
+                      dfs = "contain",
+                      data = Neg_ES_sens)
+Neg_MA_sens_RVE <- robust(Neg_MA_sens, 
+                           cluster = Study,
+                           clubSandwich = TRUE, 
+                           digits = 4)
+Neg_MA_sens_RVE
+```
+Now we will conduct another **sensitivity analysis** by focusing only on those studies that did not have any sort of enrichment in the control condition.
+
+```{r}
+# Conducting the multilevel meta-analysis for negative behaviors without enrichment in the control condition
+Neg_MA_noEnr <- rma.mv(yi = yi, 
+                      V = vi, 
+                      random = ~ 1 | Study/Experiment_ID, 
+                      test = "t", 
+                      method = "REML", 
+                      dfs = "contain",
+                      data = Neg_ES[Neg_ES$Enrichment_C =="None",]) # Using the filtered dataset
+Neg_MA_noEnr_RVE <- robust(Neg_MA_noEnr, 
+                           cluster = Study,
+                           clubSandwich = TRUE, 
+                           digits = 4) # Using the clubSandwich package for robust variance estimation
+Neg_MA_noEnr_RVE
+```
+
+
+#### Subgroup analyses
+
+Starting with the subgroup analyses by **species**. Removing the only one that had mixed species
+
+```{r}
+# Conducting the multilevel meta-analysis for negative behaviors with species as a moderator
+Neg_MA_species <- rma.mv(yi = yi, 
+                          V = vi, 
+                          random = ~ 1 | Study/Experiment_ID, 
+                          mods = ~ Species, # Adding species as a moderator
+                          test = "t", 
+                          method = "REML", 
+                          dfs = "contain",
+                          data = Neg_ES[Neg_ES$Species != "Mixed", ]) # Filtering out the mixed species from analysis
+Neg_MA_species_RVE <- robust(Neg_MA_species, 
+                              cluster = Study,
+                              clubSandwich = TRUE, 
+                              digits = 4)
+Neg_MA_species_RVE
+```
+
+then by **sex**
+
+```{r}
+# Conducting the multilevel meta-analysis for negative behaviors with sex as a moderator
+Neg_MA_sex <- rma.mv(yi = yi, 
+                          V = vi, 
+                          random = ~ 1 | Study/Experiment_ID, 
+                          mods = ~ Sex_C, # Adding sex as a moderator
+                          test = "t", 
+                          method = "REML", 
+                          dfs = "contain",
+                          data = Neg_ES[Neg_ES$Sex_C != "Unknown", ]) # Filtering out the group "unknown" from analysis
+Neg_MA_sex_RVE <- robust(Neg_MA_sex, 
+                         cluster = Study,
+                         clubSandwich = TRUE, 
+                         digits = 4)
+Neg_MA_sex_RVE
+```
+
+then by **type of facility**
+
+```{r}
+# Conducting the multilevel meta-analysis for negative behaviors with type of facility as a moderator
+Neg_MA_facility <- rma.mv(yi = yi, 
+                           V = vi, 
+                           random = ~ 1 | Study/Experiment_ID, 
+                           mods = ~ Facility, # Adding type of facility as a moderator
+                           test = "t", 
+                           method = "REML", 
+                           dfs = "contain",
+                           data = Neg_ES[Neg_ES$Facility != "Rescue center" & Neg_ES$Facility != "Sanctuary", ]) # Filtering out the two experiments that were in a rescue center or in a sanctuary from analysis
+Neg_MA_facility_RVE <- robust(Neg_MA_facility, 
+                                cluster = Study,
+                                clubSandwich = TRUE, 
+                                digits = 4)
+Neg_MA_facility_RVE
+```
+
+then by **type of housing**
+
+```{r}
+# Conducting the multilevel meta-analysis for negative behaviors with type of housing as a moderator
+Neg_MA_housing <- rma.mv(yi = yi, 
+                          V = vi, 
+                          random = ~ 1 | Study/Experiment_ID, 
+                          mods = ~ Housing_C, # Adding type of housing as a moderator
+                          test = "t", 
+                          method = "REML", 
+                          dfs = "contain",
+                          data = Neg_ES[Neg_ES$Housing_C == Housing_E, ]) # Filtering out those in which the housing of the control condition and enriched condition were not the same
+Neg_MA_housing_RVE <- robust(Neg_MA_housing, 
+                               cluster = Study,
+                               clubSandwich = TRUE, 
+                               digits = 4)
+Neg_MA_housing_RVE
+```
+
+now by **rearing condition**. Removing unknowns, indoor mother reared, as there is only one study with this condition, and those in which control and enrichment conditions had differing rearing conditions.
+```{r}
+# Conducting the multilevel meta-analysis for negative behaviors with rearing condition as a moderator
+filtered<- Neg_ES[Neg_ES$Rearing_C != "Unknown" & Neg_ES$Rearing_C != "Indoor mother-reared" & Neg_ES$Rearing_E != "In groups", ] # Filtering out the group "unknown" from analysis and those in which control and enrichment conditions had differing rearing conditions. 
+Neg_MA_rearing <- rma.mv(yi = yi, 
+                          V = vi, 
+                          random = ~ 1 | Study/Experiment_ID, 
+                          mods = ~ Rearing_C, # Adding rearing condition as a moderator
+                          test = "t", 
+                          method = "REML", 
+                          dfs = "contain",
+                          data = filtered) 
+Neg_MA_rearing_RVE <- robust(Neg_MA_rearing, 
+                               cluster = Study,
+                               clubSandwich = TRUE, 
+                               digits = 4)
+Neg_MA_rearing_RVE
+```
+
+Re-running the subgroup analysis according to rearing condition, just taking into account *abnormal behaviors* (self-inflicted, stereotypies,  abnormal) and excluding aggression, submissive and inactivity. also removing wild-born, because only one study had this condition in this dataset.
+
+```{r}
+Neg_MA_rearing_abnormal <- rma.mv(yi = yi, 
+                                   V = vi, 
+                                   random = ~ 1 | Study/Experiment_ID, 
+                                   mods = ~ Rearing_C, # Adding rearing condition as a moderator
+                                   test = "t", 
+                                   method = "REML", 
+                                   dfs = "contain",
+                                   data = filtered[filtered$Beh_cat %in% c("Abnormal", "Harmful self-directed", "Stereotypies") & filtered$Rearing_C != "Wild-born", ]) 
+Neg_MA_rearing_abnormal_RVE <- robust(Neg_MA_rearing_abnormal, 
+                                         cluster = Study,
+                                         clubSandwich = TRUE, 
+                                         digits = 4)
+Neg_MA_rearing_abnormal_RVE
+```
+
+## Enrichment types
+Now we will calculate the effect of the three different enrichment types for both positive and negative behaviors.
+
+### Physical enrichment
+#### Positive behaviors
+```{r}
+# Calculating the effect sizes and their variances for physical enrichment in positive behaviors
+Pos_Physical_ES <- escalc(measure = "SMD", 
+                          m1i = Me, 
+                          sd1i = Se, 
+                          n1i = Ne,  
+                          m2i = Mc, 
+                          sd2i = Sc, 
+                          n2i = Nc,  
+                          data = My_data_pos %>% filter(Enrichment_E == "Physical"))
+# Conducting the multilevel meta-analysis for physical enrichment in positive behaviors
+Pos_Physical_MA <- rma.mv(yi = yi, 
+                           V = vi, 
+                           random = ~ 1 | Study/Experiment_ID, 
+                           test = "t", 
+                           method = "REML", 
+                           dfs = "contain",
+                           data = Pos_Physical_ES)
+Pos_Physical_MA_RVE <- robust(Pos_Physical_MA, 
+                                cluster = Study,
+                                clubSandwich = TRUE, 
+                                digits = 4)
+Pos_Physical_MA_RVE
+
+```
+now we will plot the forest plot
+```{r}
+#pdf(file = "Figures/forestplot_physical_positive.pdf",
+    #width = 8,      
+    #height = 5)
+orchaRd::caterpillars(Pos_Physical_MA, group = "Study", xlab = "Standardised mean difference")
+#dev.off()
+```
+A **sensitivity analysis** for physical enrichment in positive behaviors without the influential studies is not necessary given that the studies identified in the main analysis are not part of this dataset. 
+
+Now we will do a **sensitivity analysis** by only focusing on those studies that did not have any sort of enrichment in the control condition.
+```{r}
+# Conducting the multilevel meta-analysis for physical enrichment in positive behaviors without enrichment in the control condition
+Pos_Physical_MA_noEnr <- rma.mv(yi = yi, 
+                                 V = vi, 
+                                 random = ~ 1 | Study/Experiment_ID, 
+                                 test = "t", 
+                                 method = "REML", 
+                                 dfs = "contain",
+                                 data = Pos_Physical_ES[Pos_Physical_ES$Enrichment_C =="None",]) # Using the filtered dataset
+Pos_Physical_MA_noEnr_RVE <- robust(Pos_Physical_MA_noEnr, 
+                                       cluster = Study,
+                                       clubSandwich = TRUE, 
+                                       digits = 4) # Using the clubSandwich package for robust variance estimation
+Pos_Physical_MA_noEnr_RVE
+```
+
+#### Subgroup analyses
+
+Now we will conduct subgroup analyses for physical enrichment according to subtypes. 
+
+##### Subtypes
+
+```{r}
+Pos_Physical_subtype <- rma.mv(yi = yi, 
+                               V = vi, 
+                               random = ~ 1 | Study/Experiment_ID, 
+                               mods = ~ E_type, # Adding the subtypes as a moderator
+                               test = "t", 
+                               method = "REML", 
+                               dfs = "contain",
+                               data = Pos_Physical_ES[Pos_Physical_ES$E_type != "Extensions", ]) # Filtering out the only behavior with extensions
+Pos_Physical_subtype_RVE <- robust(Pos_Physical_subtype, 
+                                   cluster = Study,
+                                   clubSandwich = TRUE, 
+                                   digits = 4)
+Pos_Physical_subtype_RVE
+```
+
+
+#### Negative behaviors
+```{r}
+# Calculating the effect sizes and their variances for physical enrichment in negative behaviors
+Neg_Physical_ES <- escalc(measure = "SMD", 
+                          m1i = Me, 
+                          sd1i = Se, 
+                          n1i = Ne,  
+                          m2i = Mc, 
+                          sd2i = Sc, 
+                          n2i = Nc,  
+                          data = My_data_neg %>% filter(Enrichment_E == "Physical"))
+# Conducting the multilevel meta-analysis for physical enrichment in negative behaviors
+Neg_Physical_MA <- rma.mv(yi = yi, 
+                           V = vi, 
+                           random = ~ 1 | Study/Experiment_ID, 
+                           test = "t", 
+                           method = "REML", 
+                           dfs = "contain",
+                           data = Neg_Physical_ES)
+Neg_Physical_MA_RVE <- robust(Neg_Physical_MA, 
+                                cluster = Study,
+                                clubSandwich = TRUE, 
+                                digits = 4)
+Neg_Physical_MA_RVE
+```
+Now the forest plot
+```{r}
+#pdf(file = "Figures/forestplot_physical_negative.pdf",
+    #width = 8,      
+    #height = 5)
+orchaRd::caterpillars(Neg_Physical_MA, group = "Study", xlab = "Standardised mean difference")
+#dev.off()
+```
+
+We will conduct a **sensitivity analysis** for physical enrichment in negative behaviors without the influential studies (Dettmer_2014, Erwin_1977, Lutz_2018)
+
+```{r}
+# Conducting the multilevel meta-analysis for negative behaviors without influential studies
+Neg_physical_ES_sens <- Neg_Physical_ES %>% 
+  filter(!(Study %in% Studies_names_neg[influentialS_indices_neg])) # Filtering out the influential studies
+Neg_Physical_MA_sens <- rma.mv(yi = yi, 
+                               V = vi, 
+                               random = ~ 1 | Study/Experiment_ID, 
+                               test = "t", 
+                               method = "REML", 
+                               dfs = "contain",
+                               data = Neg_physical_ES_sens)
+Neg_Physical_MA_sens_RVE <- robust(Neg_Physical_MA_sens, 
+                                   cluster = Study,
+                                   clubSandwich = TRUE, 
+                                   digits = 4)
+Neg_Physical_MA_sens_RVE
+```
+
+Now doing the **sensitivity analysis** by focusing only on those studies that did not have any sort of enrichment in the control condition.
+
+```{r}
+# Conducting the multilevel meta-analysis for physical enrichment in negative behaviors without enrichment in the control condition
+Neg_Physical_MA_noEnr <- rma.mv(yi = yi, 
+                                 V = vi, 
+                                 random = ~ 1 | Study/Experiment_ID, 
+                                 test = "t", 
+                                 method = "REML", 
+                                 dfs = "contain",
+                                 data = Neg_Physical_ES[Neg_Physical_ES$Enrichment_C =="None",]) # Using the filtered dataset
+Neg_Physical_MA_noEnr_RVE <- robust(Neg_Physical_MA_noEnr, 
+                                       cluster = Study,
+                                       clubSandwich = TRUE, 
+                                       digits = 4) # Using the clubSandwich package for robust variance estimation
+Neg_Physical_MA_noEnr_RVE
+```
+
+### Subtypes
+Now we will conduct subgroup analyses according to subtypes.
+
+```{r}
+Neg_Physical_subtype <- rma.mv(yi = yi, 
+                               V = vi, 
+                               random = ~ 1 | Study/Experiment_ID, 
+                               mods = ~ E_type, # Adding the subtypes as a moderator
+                               test = "t", 
+                               method = "REML", 
+                               dfs = "contain",
+                               data = Neg_Physical_ES)
+Neg_Physical_subtype_RVE <- robust(Neg_Physical_subtype, 
+                                   cluster = Study,
+                                   clubSandwich = TRUE, 
+                                   digits = 4)
+Neg_Physical_subtype_RVE
+```
+
+
+### Feeding enrichment
+#### Positive behaviors
+```{r}
+# Calculating the effect sizes and their variances for feeding enrichment in positive behaviors
+Pos_Feeding_ES <- escalc(measure = "SMD", 
+                          m1i = Me, 
+                          sd1i = Se, 
+                          n1i = Ne,  
+                          m2i = Mc, 
+                          sd2i = Sc, 
+                          n2i = Nc,  
+                          data = My_data_pos %>% filter(Enrichment_E == "Feeding"))
+# Conducting the multilevel meta-analysis for feeding enrichment in positive behaviors
+Pos_Feeding_MA <- rma.mv(yi = yi, 
+                           V = vi, 
+                           random = ~ 1 | Study/Experiment_ID, 
+                           test = "t", 
+                           method = "REML", 
+                           dfs = "contain",
+                           data = Pos_Feeding_ES)
+Pos_Feeding_MA_RVE <- robust(Pos_Feeding_MA, 
+                                cluster = Study,
+                                clubSandwich = TRUE, 
+                                digits = 4)
+Pos_Feeding_MA_RVE
+```
+
+now we will plot the forest plot
+```{r}
+#pdf(file = "Figures/forestplot_feeding_positive.pdf",
+    #width = 8,      
+    #height = 5)
+orchaRd::caterpillars(Pos_Feeding_MA, group = "Study", xlab = "Standardised mean difference")
+#dev.off()
+```
+
+Now we will conduct a **sensitivity analysis** for feeding enrichment in positive behaviors without the influential studies: Murchison_1995, Reinhardt_1993b.
+```{r}
+# Conducting the multilevel meta-analysis for positive behaviors without the influential studies
+Pos_Feeding_ES_sens <- Pos_Feeding_ES %>% 
+  filter(!(Study %in% Studies_names[influentialS_indices])) # Filtering out the influential studies
+Pos_Feeding_MA_sens <- rma.mv(yi = yi, 
+                              V = vi, 
+                              random = ~ 1 | Study/Experiment_ID, 
+                              test = "t", 
+                              method = "REML", 
+                              dfs = "contain",
+                              data = Pos_Feeding_ES_sens)
+Pos_Feeding_MA_sens_RVE <- robust(Pos_Feeding_MA_sens, 
+                                  cluster = Study,
+                                  clubSandwich = TRUE, 
+                                  digits = 4)
+Pos_Feeding_MA_sens_RVE
+```
+
+#### Negative behavior
+```{r}
+# Calculating the effect sizes and their variances for feeding enrichment in negative behaviors
+Neg_Feeding_ES <- escalc(measure = "SMD", 
+                          m1i = Me, 
+                          sd1i = Se, 
+                          n1i = Ne,  
+                          m2i = Mc, 
+                          sd2i = Sc, 
+                          n2i = Nc,  
+                          data = My_data_neg %>% filter(Enrichment_E == "Feeding"))
+# Conducting the multilevel meta-analysis for feeding enrichment in negative behaviors
+Neg_Feeding_MA <- rma.mv(yi = yi, 
+                         V = vi, 
+                         random = ~ 1 | Study/Experiment_ID, 
+                         test = "t", 
+                         method = "REML", 
+                         dfs = "contain",
+                         data = Neg_Feeding_ES)
+Neg_Feeding_MA_RVE <- robust(Neg_Feeding_MA, 
+                                cluster = Study,
+                                clubSandwich = TRUE, 
+                                digits = 4)
+Neg_Feeding_MA_RVE
+```
+
+creating the forest plot
+```{r}
+#pdf(file = "Figures/forestplot_feeding_negative.pdf",
+    #width = 8,      
+    #height = 5)
+orchaRd::caterpillars(Neg_Feeding_MA, group = "Study", xlab = "Standardised mean difference")
+#dev.off()
+```
+
+There is no need to do a **sensitivity analysis** for feeding enrichment in negative behaviors without the influential studies, as the studies identified in the main analysis are not part of this dataset.
+
+### Mixed enrichment
+#### Positive behaviors
+```{r}
+# Calculating the effect sizes and their variances for mixed enrichment in positive behaviors
+Pos_Mixed_ES <- escalc(measure = "SMD", 
+                          m1i = Me, 
+                          sd1i = Se, 
+                          n1i = Ne,  
+                          m2i = Mc, 
+                          sd2i = Sc, 
+                          n2i = Nc,  
+                          data = My_data_pos %>% filter(Enrichment_E == "Mixed"))
+# Conducting the multilevel meta-analysis for mixed enrichment in positive behaviors
+Pos_Mixed_MA <- rma.mv(yi = yi, 
+                       V = vi, 
+                       random = ~ 1 | Study/Experiment_ID, 
+                       test = "t", 
+                       method = "REML", 
+                       dfs = "contain",
+                       data = Pos_Mixed_ES)
+Pos_Mixed_MA_RVE <- robust(Pos_Mixed_MA, 
+                                cluster = Study,
+                                clubSandwich = TRUE, 
+                                digits = 4)
+Pos_Mixed_MA_RVE
+```
+
+Now the forest plot
+```{r}
+#pdf(file = "Figures/forestplot_mixed_positive.pdf",
+    #width = 8,      
+    #height = 5)
+orchaRd::caterpillars(Pos_Mixed_MA, group = "Study", xlab = "Standardised mean difference")
+#dev.off()
+```
+
+There is no need to do a **sensitivity analysis** for mixed enrichment in positive behaviors without the influential studies, as the studies identified in the main analysis are not part of this dataset.
+
+#### Negative behaviors
+```{r}
+# Calculating the effect sizes and their variances for mixed enrichment in negative behaviors
+Neg_Mixed_ES <- escalc(measure = "SMD", 
+                          m1i = Me, 
+                          sd1i = Se, 
+                          n1i = Ne,  
+                          m2i = Mc, 
+                          sd2i = Sc, 
+                          n2i = Nc,  
+                          data = My_data_neg %>% filter(Enrichment_E == "Mixed"))
+# Conducting the multilevel meta-analysis for mixed enrichment in negative behaviors
+Neg_Mixed_MA <- rma.mv(yi = yi, 
+                       V = vi, 
+                       random = ~ 1 | Study/Experiment_ID, 
+                       test = "t", 
+                       method = "REML", 
+                       dfs = "contain",
+                       data = Neg_Mixed_ES)
+Neg_Mixed_MA_RVE <- robust(Neg_Mixed_MA, 
+                                cluster = Study,
+                                clubSandwich = TRUE, 
+                                digits = 4)
+Neg_Mixed_MA_RVE
+```
+
+Now the forest plot
+```{r}
+#pdf(file = "Figures/forestplot_mixed_negative.pdf",
+    #width = 8,      
+    #height = 5)
+orchaRd::caterpillars(Neg_Mixed_MA, group = "Study", xlab = "Standardised mean difference")
+#dev.off()
+```
+
+We will do the **sensitivity analysis** for mixed enrichment in negative behaviors without the influential studies: Marquez-arias_2010, Paterson_2024
+
+```{r}
+# Conducting the multilevel meta-analysis for negative behaviors without the influential studies
+Neg_Mixed_ES_sens <- Neg_Mixed_ES %>% 
+  filter(!(Study %in% Studies_names_neg[influentialS_indices_neg])) # Filtering out the influential studies
+Neg_Mixed_MA_sens <- rma.mv(yi = yi, 
+                             V = vi, 
+                             random = ~ 1 | Study/Experiment_ID, 
+                             test = "t", 
+                             method = "REML", 
+                             dfs = "contain",
+                             data = Neg_Mixed_ES_sens)
+Neg_Mixed_MA_sens_RVE <- robust(Neg_Mixed_MA_sens, 
+                                   cluster = Study,
+                                   clubSandwich = TRUE, 
+                                   digits = 4)
+Neg_Mixed_MA_sens_RVE
+```
+
+## Scatterplot of effect sizes
+
+Now we will create a scatterplot of the effect sizes for positive and negative behaviors. We will use the `ggplot2` package to create the plot.
+
+```{r}
+#importing the Scatterplot database
+sp <- read_excel("Data/Scatterplot.xlsx")
+#creating a dataset with the pooled effects that I want to highlight in the graph
+highlight <- sp %>% 
+             filter(Enrichment == "Structural" & Point =="E" & Analysis != "sensitivity2")
+#plotting the scatterplot with ggplot2 for structural enrichment as a whole
+str<-ggplot(sp %>% filter (Enrichment == "Structural" & Analysis != "sensitivity2") ,
+                      aes(x = x, y = y, color = Enrichment)) +
+ geom_point(size = 0.5) +
+#adding the o lines
+ geom_abline(slope  =  0, color = "black", linewidth = 0.7) +
+ geom_vline(xintercept = 0, color = "black", linewidth = 0.7) +
+# size of the chart
+ coord_fixed(xlim = c(-0.8, 0.8), ylim = c(-0.8,0.8)) +
+ theme_bw() +
+#labels
+ xlab("Positive behavior") +
+ ylab("Negative behavior") +
+#creating the regions of overlap of the estimates 
+ #geom_text(aes (label = Point, hjust=0,vjust=0))+
+ geom_convexhull(alpha = 0.3, aes(fill = Analysis)) +
+ theme(legend.position = "none") +
+ #adding the effect sizes 
+ geom_point(data=highlight, 
+             aes(x=x,y=y),
+             shape = 3,
+             color=c('red','purple'),
+             size=3)+
+  labs(title = "Structural enrichment") +
+#Centering and styling the main title
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 16),
+        strip.text = element_text(face = "bold", size = 10)) # Keep facet title styling
+str
+```
+
+Now for physical enrichment
+```{r}
+#Creating a dataset with the pooled effects that I want to highlight in the graph
+highlight_phy <- sp %>% 
+             filter(Enrichment == "Physical" & Point =="E" & Analysis != "sensitivity2")
+#plotting the scatterplot with ggplot2 for structural enrichment as a whole
+phy<-ggplot(sp %>% filter (Enrichment == "Physical" & Analysis != "sensitivity2"),
+                      aes(x = x, y = y, color = Enrichment)) +
+ geom_point(size = 0.5) +
+#adding the o lines
+ geom_abline(slope  =  0, color = "black", linewidth = 0.7) +
+ geom_vline(xintercept = 0, color = "black", linewidth = 0.7) +
+# size of the chart
+ coord_fixed(xlim = c(-0.8, 0.8), ylim = c(-0.8,0.8)) +
+ theme_bw() +
+#labels
+ xlab("Positive behavior") +
+ ylab("Negative behavior") +
+#creating the regions of overlap of the estimates 
+ geom_convexhull(alpha = 0.3, aes(fill = Analysis)) +
+ theme(legend.position = "none") +
+ #adding the effect sizes 
+ geom_point(data=highlight_phy, 
+             aes(x=x,y=y),
+             shape = 3,
+             color=c('red','purple'),
+             size=3)+
+  labs(title = "Physical enrichment") +
+#Centering and styling the main title
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 16),
+        strip.text = element_text(face = "bold", size = 10)) # Keep facet title styling
+phy
+```
+
+Now for feeding enrichment
+```{r}
+#Creating a dataset with the pooled effects that I want to highlight in the graph
+highlight_feed <- sp %>% 
+             filter(Enrichment == "Feeding" & Point =="E")
+#plotting the scatterplot with ggplot2 for structural enrichment as a whole
+ feed<-ggplot(sp %>% filter (Enrichment == "Feeding"),
+                      aes(x = x, y = y, color = Enrichment)) +
+ geom_point(size = 0.5) +
+#adding the o lines
+ geom_abline(slope  =  0, color = "black", linewidth = 0.7) +
+ geom_vline(xintercept = 0, color = "black", linewidth = 0.7) +
+# size of the chart
+ coord_fixed(xlim = c(-40, 40), ylim = c(-40,40)) +
+ theme_bw() +
+#labels
+ xlab("Positive behavior") +
+ ylab("Negative behavior") +
+#creating the regions of overlap of the estimates 
+ geom_convexhull(alpha = 0.3, aes(fill = Analysis)) +
+theme(legend.position = "none") +
+ #adding the effect sizes 
+ geom_point(data=highlight_feed, 
+             aes(x=x,y=y),
+             shape = 3,
+             color=c('red','purple'),
+             size=3)+
+  labs(title = "Feeding enrichment") +
+#Centering and styling the main title
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 16),
+        strip.text = element_text(face = "bold", size = 10)) + # Keep facet title styling
+#The new lines to change the grid frequency
+  scale_x_continuous(breaks = seq(-40, 40, by = 5)) + 
+  scale_y_continuous(breaks = seq(-40, 40, by = 5))  
+feed
+```
+
+Now for mixed enrichment
+```{r}
+#Creating a dataset with the pooled effects that I want to highlight in the graph
+highlight_mix <- sp %>% 
+             filter(Enrichment == "Mixed" & Point =="E")
+#plotting the scatterplot with ggplot2 for structural enrichment as a whole
+ mix<-ggplot(sp %>% filter (Enrichment == "Mixed"),
+                      aes(x = x, y = y, color = Enrichment)) +
+ geom_point(size = 0.5) +
+#adding the o lines
+ geom_abline(slope  =  0, color = "black", linewidth = 0.7) +
+ geom_vline(xintercept = 0, color = "black", linewidth = 0.7) +
+# size of the chart
+ coord_fixed(xlim = c(-1, 1), ylim = c(-1, 1)) +
+ theme_bw() +
+#labels
+ xlab("Positive behavior") +
+ ylab("Negative behavior") +
+#creating the regions of overlap of the estimates 
+ geom_convexhull(alpha = 0.3, aes(fill = Analysis)) +
+ theme(legend.position = "none") + 
+#adding the effect sizes 
+ geom_point(data=highlight_mix, 
+             aes(x=x,y=y),
+             shape = 3,
+             color=c('red','purple'),
+             size=3)+
+  labs(title = "Mixed enrichment") +
+#Centering and styling the main title
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 16),
+        strip.text = element_text(face = "bold", size = 10)) # Keep facet title styling
+mix
+```
+
+Now organizing all the plots in a grid layout using `cowplot` package 
+
+```{r}
+plot_grid(str, phy, feed, mix, labels = c('A', 'B', 'C', 'D'), label_size = 10)
+#ggsave("Figures/effectsizes.pdf", width = 16, height = 10)
+```
+Now we will create the scatterplots for the **sensitivity analysis** for structural and physical enrichment  when only the studies that had no enrichment at baseline are included.
+
+```{r}
+# Creating a dataset with the pooled effects that I want to highlight in the graph
+highlight_str_noEnr <- sp %>% 
+             filter(Enrichment == "Structural" & Point =="E" & Analysis %in% c("sensitivity2", "main")) # Filtering for structural enrichment and sensitivity analysis 2 
+# Plotting the scatterplot with ggplot2 for structural enrichment as a whole
+str_noEnr <- ggplot(sp %>% filter (Enrichment == "Structural" & Analysis %in% c("sensitivity2", "main")),
+                      aes(x = x, y = y, color = Enrichment)) +
+ geom_point(size = 0.5) +
+# Adding the o lines
+ geom_abline(slope  =  0, color = "black", linewidth = 0.7) +
+ geom_vline(xintercept = 0, color = "black", linewidth = 0.7) +
+# Size of the chart
+ coord_fixed(xlim = c(-0.8, 0.8), ylim = c(-0.8,0.8)) +
+ theme_bw() +
+# Labels
+ xlab("Positive behavior") +
+ ylab("Negative behavior") +
+# Creating the regions of overlap of the estimates
+ geom_convexhull(alpha = 0.3, aes(fill = Analysis)) +
+ theme(legend.position = "none") +
+ # Adding the effect sizes 
+ geom_point(data=highlight_str_noEnr, 
+             aes(x=x,y=y),
+             shape = 3,
+             color=c('red', 'purple'),
+             size=3)+
+  labs(title = "Structural enrichment") +
+# Centering and styling the main title
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 16),
+        strip.text = element_text(face = "bold", size = 10)) # Keep facet title styling
+str_noEnr
+```
+
+Now for physical enrichment
+```{r}
+# Creating a dataset with the pooled effects that I want to highlight in the graph
+highlight_phy_noEnr <- sp %>% 
+             filter(Enrichment == "Physical" & Point =="E" & Analysis %in% c("sensitivity2", "main")) # Filtering for physical enrichment and sensitivity analysis 2
+# Plotting the scatterplot with ggplot2 for physical enrichment as a whole
+phy_noEnr <- ggplot(sp %>% filter (Enrichment == "Physical" & Analysis %in% c("sensitivity2", "main")),
+                      aes(x = x, y = y, color = Enrichment)) +
+ geom_point(size = 0.5) +
+# Adding the o lines
+ geom_abline(slope  =  0, color = "black", linewidth = 0.7) +
+ geom_vline(xintercept = 0, color = "black", linewidth = 0.7) +
+# Size of the chart
+ coord_fixed(xlim = c(-0.8, 0.8), ylim = c(-0.8,0.8)) +
+ theme_bw() +
+# Labels
+ xlab("Positive behavior") +
+ ylab("Negative behavior") +
+# Creating the regions of overlap of the estimates
+ geom_convexhull(alpha = 0.3, aes(fill = Analysis)) +
+ theme(legend.position = "none") +
+ # Adding the effect sizes 
+ geom_point(data=highlight_phy_noEnr, 
+             aes(x=x,y=y),
+             shape = 3,
+             color=c('red', 'purple'),
+             size=3)+
+  labs(title = "Physical enrichment") +
+# Centering and styling the main title
+  theme(plot.title = element_text(hjust = 0.5, face = "bold", size = 16),
+        strip.text = element_text(face = "bold", size = 10)) # Keep facet title styling
+phy_noEnr
+```
+
+Now organizing all the plots in a grid layout using `cowplot` package 
+```{r}
+plot_grid(str_noEnr, phy_noEnr, labels = c('A', 'B'), label_size = 10)
+ggsave("Figures/effectsizes_noEnr.pdf", width = 8, height = 5)
+```
+
+
+## Scatterplot of effect sizes of subtypes of enrichments
+
+We will start by calculating the effect sizes of the different subtypes of physical enrichment for both positive and negative behaviors.
+First, **increased space**
+```{r}
+# POSITIVE BEHAVIORS
+Phy_space_MA <- rma.mv(yi = yi, 
+                       V = vi, 
+                       random = ~ 1 | Study/Experiment_ID, 
+                       test = "t", 
+                       method = "REML", 
+                       dfs = "contain",
+                       data = Pos_Physical_ES[Pos_Physical_ES$E_type == "Space", ]) # Filtering for increased space subtype
+Phy_space_RVE <- robust(Phy_space_MA, 
+                                   cluster = Study,
+                                   clubSandwich = TRUE, 
+                                   digits = 4)
+Phy_space_RVE
+```
+
+```{r}
+# NEGATIVE BEHAVIORS
+Phy_space_neg_MA <- rma.mv(yi = yi, 
+                            V = vi, 
+                            random = ~ 1 | Study/Experiment_ID, 
+                            test = "t", 
+                            method = "REML", 
+                            dfs = "contain",
+                            data = Neg_Physical_ES[Neg_Physical_ES$E_type == "Space", ]) # Filtering for increased space subtype
+Phy_space_neg_RVE <- robust(Phy_space_neg_MA, 
+                                   cluster = Study,
+                                   clubSandwich = TRUE, 
+                                   digits = 4)
+Phy_space_neg_RVE
+```
+
+Now for **Objects**
+```{r}
+# POSITIVE BEHAVIORS
+Phy_objects_MA <- rma.mv(yi = yi, 
+                          V = vi, 
+                          random = ~ 1 | Study/Experiment_ID, 
+                          test = "t", 
+                          method = "REML", 
+                          dfs = "contain",
+                          data = Pos_Physical_ES[Pos_Physical_ES$E_type == "Objects", ]) # Filtering for objects subtype
+Phy_objects_RVE <- robust(Phy_objects_MA, 
+                          cluster = Study,
+                          clubSandwich = TRUE, 
+                          digits = 4)
+Phy_objects_RVE
+```
+
+```{r}
+# NEGATIVE BEHAVIORS
+Phy_objects_neg_MA <- rma.mv(yi = yi, 
+                             V = vi, 
+                             random = ~ 1 | Study/Experiment_ID, 
+                             test = "t", 
+                             method = "REML", 
+                             dfs = "contain",
+                             data = Neg_Physical_ES[Neg_Physical_ES$E_type == "Objects", ]) # Filtering for objects subtype
+Phy_objects_neg_RVE <- robust(Phy_objects_neg_MA, 
+                               cluster = Study,
+                               clubSandwich = TRUE, 
+                               digits = 4)
+Phy_objects_neg_RVE
+```
+
+now for **visual barriers**
+```{r}
+# POSITIVE BEHAVIORS
+Phy_barriers_MA <- rma.mv(yi = yi, 
+                          V = vi, 
+                          random = ~ 1 | Study/Experiment_ID, 
+                          test = "t", 
+                          method = "REML", 
+                          dfs = "contain",
+                          data = Pos_Physical_ES[Pos_Physical_ES$E_type == "Visual Barrier", ]) # Filtering for visual barriers subtype
+Phy_barriers_RVE <- robust(Phy_barriers_MA, 
+                            cluster = Study,
+                            clubSandwich = TRUE, 
+                            digits = 4)
+Phy_barriers_RVE
+
+
+```
+```{r}
+# NEGATIVE BEHAVIORS
+Phy_barriers_neg_MA <- rma.mv(yi = yi, 
+                               V = vi, 
+                               random = ~ 1 | Study/Experiment_ID, 
+                               test = "t", 
+                               method = "REML", 
+                               dfs = "contain",
+                               data = Neg_Physical_ES[Neg_Physical_ES$E_type == "Visual Barrier", ]) # Filtering for visual barriers subtype
+Phy_barriers_neg_RVE <- robust(Phy_barriers_neg_MA, 
+                                 cluster = Study,
+                                 clubSandwich = TRUE, 
+                                 digits = 4)
+Phy_barriers_neg_RVE
+```
+
+now for **mixed**
+```{r}
+# POSITIVE BEHAVIORS
+Phy_mixed_MA <- rma.mv(yi = yi, 
+                        V = vi, 
+                        random = ~ 1 | Study/Experiment_ID, 
+                        test = "t", 
+                        method = "REML", 
+                        dfs = "contain",
+                        data = Pos_Physical_ES[Pos_Physical_ES$E_type == "Mixed", ]) # Filtering for mixed subtype
+Phy_mixed_RVE <- robust(Phy_mixed_MA, 
+                          cluster = Study,
+                          clubSandwich = TRUE, 
+                          digits = 4)
+Phy_mixed_RVE
+```
+```{r}
+# NEGATIVE BEHAVIORS
+Phy_mixed_neg_MA <- rma.mv(yi = yi, 
+                             V = vi, 
+                             random = ~ 1 | Study/Experiment_ID, 
+                             test = "t", 
+                             method = "REML", 
+                             dfs = "contain",
+                             data = Neg_Physical_ES[Neg_Physical_ES$E_type == "Mixed", ]) # Filtering for mixed subtype
+Phy_mixed_neg_RVE <- robust(Phy_mixed_neg_MA, 
+                               cluster = Study,
+                               clubSandwich = TRUE, 
+                               digits = 4)
+Phy_mixed_neg_RVE
+```
+
+now plotting the scatterplot of the effect sizes for the subtypes of physical enrichment for both positive and negative behaviors.
+```{r}
+#importing the Scatterplot database
+sp_subtypes <- read_excel("Data/Scatterplot_subtypes.xlsx")
+sp_subtypes$x <-as.numeric(sp_subtypes$x) # Ensuring that x is numeric
+sp_subtypes$y <-as.numeric(sp_subtypes$y) # Ensuring that y is numeric
+sp_subtypes
+#creating a dataset with the pooled effects that I want to highlight in the graph
+highlight_subtypes <- sp_subtypes %>% 
+             filter(Point=="E")
+# plotting the scatterplot with ggplot2
+ggplot(sp_subtypes, aes(x = x, y = y, color = Enrichment)) +
+ geom_point(size = 0.5) +
+#adding the o lines
+ geom_abline(slope  =  0, color = "black", size = 1.2) +
+ geom_vline(xintercept = 0, color = "black", size = 1.2) +
+# size of the chart
+ coord_fixed(xlim = c(-2, 2), ylim = c(-2,2)) +
+ theme_bw() +
+#labels
+ xlab("Normal behavior") +
+ ylab("Abnormal behavior") +
+#creating the regions of overlap of the estimates 
+ geom_convexhull(alpha = 0.3, aes(fill = Enrichment)) +
+#adding the effect sizes 
+geom_point(data=highlight_subtypes, 
+             aes(x=x,y=y),
+             shape = 3,
+             color='red',
+             size=3)
+#saving to pdf
+#ggsave("Figures/Scatterplot_subtypes.pdf", width = 8, height = 5)
+```
+
+
+

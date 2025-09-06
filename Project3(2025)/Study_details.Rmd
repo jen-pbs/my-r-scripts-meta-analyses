@@ -1,0 +1,467 @@
+---
+title: "Characteristics of the full data"
+author: "JB"
+date: "2025-05-23"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_knit$set(root.dir = here::here()) # Using the 'here' package to set up the working directory to the root directory of my project
+Sys.setenv(LANGUAGE = "en") # Set the language to English
+```
+
+Loading all the packages needed
+```{r, message=FALSE, warning=FALSE}
+library(readxl) # For reading Excel files
+library(dplyr) # For data manipulation
+library(ggplot2) # For data visualization
+library(circlize) # For circular visualizations
+library(ggbreak) # For breaking axes in ggplot2
+```
+
+
+## Characteristics of our studies
+
+The following code uses the full data set of our studies, which includes all the study details extracted from the 76 included studies and respective 102 experiments. The dataset is stored in the `Data` folder of our project.
+
+```{r data, message=FALSE}
+# Reading in the dataset
+My_data <- read_excel("Data/Full_StudyDetails.xlsx")
+head(My_data) # displaying the first few rows of the dataset
+```
+
+Starting with knowing the range of years of publications of our included studies
+```{r}
+years_range = range(My_data$Year) # extracting the range of years from the dataset
+years_range # displaying the range of years
+```
+Seeing the distribution of studies per year
+```{r, message=FALSE}
+# Creating a function to remove study duplicates (experiments), keeping only the first instance of each study
+remove_study_duplicates <- function(data, study_name_col) {
+                           # Create a new column 'base_study_name' by removing the '_Cx' part
+                           data <- data %>%
+                           mutate(base_study_name = gsub("_C\\d+$", "", .data[[study_name_col]])) %>% 
+                           # Group by the base study name and keep only the first row within each group
+                           group_by(base_study_name) %>%
+                           slice(1) %>%
+                           select(-base_study_name)
+                           return(data)}
+
+# Applying the function to our data
+data_studies <- remove_study_duplicates(My_data, study_name_col = "Study_ID")
+# Print the resulting data frame with unique studies
+head(data_studies)
+```
+
+Now visualizing the distribution of studies per year
+
+```{r}
+##visualizing the number of experiments for each year
+studies_per_year <- data_studies %>%
+  group_by(Year) %>%
+  summarise(n_studies = n())
+studies_per_year
+
+# Creating a bar plot
+ggplot(studies_per_year, aes(x = Year, y = n_studies)) +
+  geom_bar(stat = "identity", fill = "#66c2a5") +
+  labs(title = "Number of studies per year",
+       x = "Year",
+       y = "Number of studies") +
+  theme_minimal() +
+  scale_y_continuous(breaks = seq(0, max(studies_per_year$n_studies), by = 1))+
+  scale_x_continuous(breaks = seq(min(studies_per_year$Year), 2023, by = 5))
+#Save the ggplot as a PDF in the folder figures
+#ggsave("Figures/Studies_per_year.pdf", width = 8, height = 5)
+```
+
+Calculating how many studies were published between 1990 and 2000, the time frame with the most studies
+```{r}
+# Filter the data for studies published between 1990 and 2000
+studies_1990_2000 <- studies_per_year %>%
+  filter(Year >= 1990 & Year <= 2000)
+#summing the number of studies
+total_studies_1990_2000 <- sum(studies_1990_2000$n_studies)
+total_studies_1990_2000
+```
+
+Creating a `function` to create pie charts for our data
+
+```{r}
+Create_pie <- function(data, column_name) {
+  # Count the occurrences of each unique value in the specified column
+  counts <- table(data[[column_name]])
+  # Convert the table to a data frame
+  counts <- as.data.frame(counts)
+  # Create a pie chart
+  pie_chart <- ggplot(counts, aes(x = "", y = Freq, fill = Var1)) + # Freq and Var1 are the names given to the columns in the data frame counts
+    geom_bar(width = 1, stat = "identity") +
+    geom_bar(stat = "identity", width = 1, color = "white", linewidth = 0.5) + # adding white borders
+    coord_polar(theta = "y") +
+    labs(title = paste0("Proportion of studies by ", column_name)) + # adding the title
+    theme_void() +
+    scale_fill_brewer(palette = "Set3") + # using a color palette
+    geom_text(aes(label = paste0(round(Freq/sum(Freq)*100, 1), "%")), 
+            position = position_stack(vjust = 0.7), size = 5, color = "white") # adding the percentage
+  return(pie_chart)
+}
+```
+
+Creating the pie charts for country and research facility.
+
+```{r}
+Create_pie(data_studies,"Country")
+#ggsave("Figures/Country.pdf", width = 8, height = 5)
+Create_pie(data_studies,"Facility")
+#ggsave("Figures/Facility.pdf", width = 8, height = 5)
+```
+Age is difficult to characterize in subgroups as many experiments used different age groups that could range from very young to very old in the same group. So we will just count the instances where the age of the animals was not reported ('unknown').
+
+```{r}
+# Counting the number of instances where age is unknown
+age_unknown <- sum(My_data$Age_C == "Unknown")
+age_unknown
+```
+
+
+## Subjects characteristics
+
+The following code uses the full data set of our studies, which includes all the subject characteristics extracted from the 76 included studies and respective 102 experiments. The data set is stored in the `Data` folder of our project.
+
+Modifying the `function` to create pie charts for our data, so the title reflects experiments instead of studies.
+```{r}
+Create_pie <- function(data, column_name) {
+  # Count the occurrences of each unique value in the specified column
+  counts <- table(data[[column_name]])
+  # Convert the table to a data frame
+  counts <- as.data.frame(counts)
+  # Create a pie chart
+  pie_chart <- ggplot(counts, aes(x = "", y = Freq, fill = Var1)) + # Freq and Var1 are the names given to the columns in the data frame counts
+    geom_bar(width = 1, stat = "identity") +
+    geom_bar(stat = "identity", width = 1, color = "white", linewidth = 0.5) + # adding white borders
+    coord_polar(theta = "y") +
+    labs(title = paste0("Proportion of experiments by ", column_name)) + # adding the title
+    theme_void() +
+    scale_fill_brewer(palette = "Set3") + # using a color palette
+    geom_text(aes(label = paste0(round(Freq/sum(Freq)*100, 1), "%")), 
+            position = position_stack(vjust = 0.7), size = 5, color = "white") # adding the percentage
+  return(pie_chart)
+}
+```
+
+
+Now creating the rest of the pie with subjects characteristics
+```{r}
+Create_pie(My_data,"Species") 
+#ggsave("Figures/Species.pdf", width = 8, height = 5)
+Create_pie(My_data,"Design") 
+#ggsave("Figures/Design.pdf", width = 8, height = 5)
+Create_pie(My_data,"Sex_C") 
+#ggsave("Figures/Sex.pdf", width = 8, height = 5)
+Create_pie(My_data,"Rearing_C") 
+#ggsave("Figures/Rearing.pdf", width = 8, height = 5)
+```
+To analyse sex and and rearing, the data-set will be divided between those having a within-subjects design and those having a Control vs exposed design
+
+### Within-subjects experiments
+
+```{r}
+data_ws <- My_data %>%
+  filter(Design == "WS") # filtering the data for within subjects design
+head(data_ws)
+```
+Now creating the rest of the pie with subjects characteristics for these experiments
+```{r}
+Create_pie(data_ws,"Sex_C") 
+#ggsave("Figures/Sex_ws.pdf", width = 8, height = 5)
+Create_pie(data_ws,"Rearing_C") 
+#ggsave("Figures/Rearing_ws.pdf", width = 8, height = 5)
+```
+### Control vs Exposed experiments
+
+```{r}
+data_ce <- My_data %>%
+  filter(Design == "CE") # filtering the data for control vs exposed design
+head(data_ce)
+```
+
+Now creating the rest of the pie with subjects characteristics for these experiments
+```{r}
+Create_pie(data_ce,"Sex_C") 
+#ggsave("Figures/Sex_Control.pdf", width = 8, height = 5)
+Create_pie(data_ce,"Sex_E") 
+#ggsave("Figures/Sex_Exposed.pdf", width = 8, height = 5)
+Create_pie(data_ce,"Rearing_C") 
+#ggsave("Figures/Rearing_control.pdf", width = 8, height = 5)
+Create_pie(data_ce,"Rearing_E") 
+#ggsave("Figures/Rearing_exposed.pdf", width = 8, height = 5)
+```
+
+## Intervention characteristics
+
+The following code uses the full data set of our studies, which includes all the intervention characteristics extracted from the 76 included studies and respective 102 experiments. The data set is stored in the `Data` folder of our project.
+
+We will create a chord diagram to visualize the enrichment types at baseline and intervention phases. The chord diagram will show the number of experiments that transitioned from one enrichment type at baseline to another enrichment type at the intervention phase, including those that had no enrichment at baseline or in control conditions.
+
+First counting the number of pairs
+```{r}
+data_enriched <- My_data[,c("Study_ID","Enrichment_C","Enrichment_E")]
+
+# Aggregate counts using table()
+counts_matrix <- table(data_enriched$Enrichment_C, data_enriched$Enrichment_E) # Create a contingency table of counts for different pairs of enrichment types
+counts_matrix # it amounts to 102 experiments
+```
+Now creating the Chord diagram
+
+```{r, message=FALSE, warning=FALSE}
+# Get unique enrichment types for ordering
+enrichment_types <- unique(c(colnames(counts_matrix), rownames(counts_matrix))) #gets all the unique enrichment category names that appear as either row names or column names in the counts matrix
+enrichment_types <- sort(enrichment_types) #sorts the types alphabetically, ensures a consistent order for the segments of the diagram.
+
+# Recreate the counts matrix with consistent dimensions and ordering
+ordered_counts <- matrix(0, 
+                         nrow = length(enrichment_types), 
+                         ncol = length(enrichment_types),
+                         dimnames = list(enrichment_types, enrichment_types)) #We create a new matrix "ordered_counts" filled with zeros, with row and column names set to our sorted enrichment_types.
+
+for (i in rownames(counts_matrix)) {
+  for (j in colnames(counts_matrix)) {
+    if (i %in% rownames(ordered_counts) && j %in% colnames(ordered_counts)) {
+      ordered_counts[i, j] <- counts_matrix[i, j]
+    }
+  }
+} # Iterate through the original counts_matrix and populate the ordered_counts matrix.
+
+# Starting a PDF device
+#pdf("Figures/Chord_diagram.pdf", width = 8, height = 8) # Open a PDF device
+
+# Initialize the circular layout
+circos.initialize(enrichment_types, xlim = c(0, 1)) # We provide the names of our categories, which will become the segments on the circle.
+
+# Add the chords
+chordDiagram(ordered_counts, transparency = 0.5, annotationTrack = "grid") # Added annotationTrack useful for alignment and sometimes default labels.
+
+# Add labels
+circos.track(track.index = 1, panel.fun = function(x, y) {
+  circos.text(CELL_META$xcenter,
+              CELL_META$ylim[2] + mm_y(5), # Positioning the text above the track
+              CELL_META$sector.index, facing = "bending.outside")}, # Gets the name of the current sector (our enrichment type) and bends it outwards from the circle.
+ bg.border = NA, track.height = mm_h(10))
+
+circos.clear()
+#saving the plot to pdf
+#dev.off() # saves the file
+
+```
+
+Doing the same for the within-subjects experiments 
+
+```{r, message=FALSE, warnings=FALSE}
+data_enriched_ws <- data_ws[,c("Study_ID","Enrichment_C","Enrichment_E")]
+# Aggregate counts using table()
+counts_matrix_ws <- table(data_enriched_ws$Enrichment_C, data_enriched_ws$Enrichment_E) # Create a contingency table of counts for different pairs of enrichment types
+counts_matrix_ws 
+sum(counts_matrix_ws) # it amounts to 76 experiments
+# Get unique enrichment types for ordering
+enrichment_types_ws <- unique(c(colnames(counts_matrix_ws), rownames(counts_matrix_ws))) #gets all the unique enrichment category names that appear as either row names or column names in the counts matrix
+enrichment_types_ws <- sort(enrichment_types_ws) #sorts the types alphabetically, ensures a consistent order for the segments of the diagram.
+# Recreate the counts matrix with consistent dimensions and ordering
+ordered_counts_ws <- matrix(0, 
+                         nrow = length(enrichment_types_ws), 
+                         ncol = length(enrichment_types_ws),
+                         dimnames = list(enrichment_types_ws, enrichment_types_ws)) #We create a new matrix "ordered_counts" filled with zeros, with row and column names set to our sorted enrichment_types.
+for (i in rownames(counts_matrix_ws)) {
+  for (j in colnames(counts_matrix_ws)) {
+    if (i %in% rownames(ordered_counts_ws) && j %in% colnames(ordered_counts_ws)) {
+      ordered_counts_ws[i, j] <- counts_matrix_ws[i, j]
+    }
+  }
+} # Iterate through the original counts_matrix and populate the ordered_counts matrix.
+# Starting a PDF device
+#pdf("Figures/Chord_diagram_ws.pdf", width = 8, height = 8) # Open a PDF device
+# Initialize the circular layout
+circos.initialize(enrichment_types_ws, xlim = c(0, 1)) # We provide the names of our categories, which will become the segments on the circle.
+# Add the chords
+chordDiagram(ordered_counts_ws, transparency = 0.5, annotationTrack = "grid") # Added annotationTrack useful for alignment and sometimes default labels.
+# Add labels
+circos.track(track.index = 1, panel.fun = function(x, y) {
+  circos.text(CELL_META$xcenter,
+              CELL_META$ylim[2] + mm_y(5), # Positioning the text above the track
+              CELL_META$sector.index, facing = "bending.outside")}, # Gets the name of the current sector (our enrichment type) and bends it outwards from the circle.
+ bg.border = NA, track.height = mm_h(10))
+circos.clear()
+#saving the plot to pdf
+#dev.off() # saves the file
+```
+
+And now for the control vs exposed experiments
+```{r, message=FALSE, warning=FALSE}
+data_enriched_ce <- data_ce[,c("Study_ID","Enrichment_C","Enrichment_E")]
+# Aggregate counts using table()
+counts_matrix_ce <- table(data_enriched_ce$Enrichment_C, data_enriched_ce$Enrichment_E) # Create a contingency table of counts for different pairs of enrichment types
+counts_matrix_ce
+sum(counts_matrix_ce) # it amounts to 26 experiments
+# Get unique enrichment types for ordering
+enrichment_types_ce <- unique(c(colnames(counts_matrix_ce), rownames(counts_matrix_ce))) #gets all the unique enrichment category names that appear as either row names or column names in the counts matrix
+enrichment_types_ce <- sort(enrichment_types_ce) #sorts the types alphabetically, ensures a consistent order for the segments of the diagram.
+# Recreate the counts matrix with consistent dimensions and ordering
+ordered_counts_ce <- matrix(0, 
+                         nrow = length(enrichment_types_ce), 
+                         ncol = length(enrichment_types_ce),
+                         dimnames = list(enrichment_types_ce, enrichment_types_ce)) #We create a new matrix "ordered_counts" filled with zeros, with row and column names set to our sorted enrichment_types.
+for (i in rownames(counts_matrix_ce)) {
+  for (j in colnames(counts_matrix_ce)) {
+    if (i %in% rownames(ordered_counts_ce) && j %in% colnames(ordered_counts_ce)) {
+      ordered_counts_ce[i, j] <- counts_matrix_ce[i, j]
+    }
+  }
+} # Iterate through the original counts_matrix and populate the ordered_counts matrix.
+# Starting a PDF device
+#pdf("Figures/Chord_diagram_ce.pdf", width = 8, height = 8) # Open a PDF device
+# Initialize the circular layout
+circos.initialize(enrichment_types_ce, xlim = c(0, 1)) # We provide the names of our categories, which will become the segments on the circle.
+# Add the chords
+chordDiagram(ordered_counts_ce, transparency = 0.5, annotationTrack = "grid") # Added annotationTrack useful for alignment and sometimes default labels.
+# Add labels
+circos.track(track.index = 1, panel.fun = function(x, y) {
+  circos.text(CELL_META$xcenter,
+              CELL_META$ylim[2] + mm_y(5), # Positioning the text above the track
+              CELL_META$sector.index, facing = "bending.outside")}, # Gets the name of the current sector (our enrichment type) and bends it outwards from the circle.
+ bg.border = NA, track.height = mm_h(10))
+circos.clear()
+#saving the plot to pdf
+#dev.off() # saves the file
+```
+
+### Housing conditions
+
+Now we will check how many rows are different between the housing conditions of the control and exposed groups. This is important to ensure that the housing conditions are consistent across groups, as differences in housing can affect the results of the experiments.
+
+```{r}
+# checking how many rows are different between housing_c and housing_E
+different_rows <- My_data %>%
+  filter(Housing_C != Housing_E | CageL_C != CageL_E) # filtering the data for different housing conditions between control and exposed groups
+different_rows
+nrow(different_rows) # displaying the number of different rows
+```
+
+In reality is only 9 experiments, since 1 of them (Crockett_2001) was shown as different because the location on the cage at control was unknown. Since the animals were single housed and in the enrichment condition the location of the cage is indoors, it is likely this was also the case for the control condition. 
+
+Now creating the pie chart for housing and location of the cage
+
+```{r}
+Create_pie(My_data,"Housing_C")
+Create_pie(My_data,"CageL_C")
+```
+
+### Subtypes of physical enrichment
+
+First extracting those experiments using `Physical` enrichment during the intervention phase and see the proportion of each subtype. Total of 60 experiments used physical enrichment, which is 58.8% of the total experiments.
+
+```{r}
+data_physical <- My_data %>%
+  filter(Enrichment_E == "Physical enrichment") # filtering the data for physical enrichment
+head(data_physical) # displaying the first few rows of the dataset
+```
+
+Now creating the pie chart for physical enrichment subtypes
+
+```{r}
+Create_pie(data_physical,"E_type") 
+#ggsave("Figures/subtypes.pdf", width = 8, height = 5)
+```
+
+### Densities
+
+Now we will analyse the densities in control and enriched conditions 
+
+```{r}
+#reading in the densities data
+densities <- read_excel("Data/Densities.xlsx")
+head(densities) # displaying the first few rows of the dataset
+#summary statistics
+summary(densities) # displaying the summary statistics of the dataset
+```
+
+Creating the box plot for density in control conditions
+```{r}
+#Creating a box plot for control
+ggplot(densities, aes( x="", y = C_density)) +
+  geom_boxplot(fill = "skyblue", color = "darkblue")+
+#graphing the mean
+  stat_summary(fun = mean,
+               geom = "point", # Plot the mean as a point
+               shape = 8,      
+               size = 4,
+               color = "darkred")+
+  labs(title = "Density in control conditions",
+       y = "Density (animals/m^2)") +
+  theme_minimal() +
+  scale_y_continuous(breaks = seq(0, max(densities$C_density, na.rm = TRUE), by = 0.5)) # setting the y axis breaks
+#saving as png
+#ggsave("Figures/Density_control.png", width = 8, height = 5)
+```
+
+Creating the box plot for density in enriched conditions
+```{r, warning=FALSE}
+#Creating a box plot for enriched
+ggplot(densities, aes(x="", y = E_density)) +
+  geom_boxplot(fill = "skyblue", color = "darkblue")+
+#graphing the mean
+  stat_summary(fun = mean,
+               geom = "point", # Plot the mean as a point
+               shape = 8,      
+               size = 4,
+               color = "darkred")+
+  labs(title = "Density in enriched conditions",
+       y = "Density (animals/m^2)") +
+  theme_minimal() +
+  scale_y_continuous(breaks = seq(0, max(densities$E_density, na.rm = TRUE), by = 0.5)) # setting the y axis breaks
+#saving as png
+#ggsave("Figures/Density_enriched.png", width = 8, height = 5)
+```
+
+
+Now creating the box plot for space in control conditions
+
+```{r}
+#using log10 transformation to reduce the skewness of the data
+ggplot(densities, aes(x="", y = log10(C_space))) +
+  geom_boxplot(fill = "skyblue", color = "darkblue")+
+#graphing the mean
+  stat_summary(fun = mean,
+               geom = "point", # Plot the mean as a point
+               shape = 8,      
+               size = 4,
+               color = "darkred")+
+  labs(title = "Space in control conditions",
+       y = "Log 10 (Space (m^2) per animal)") +
+  theme_minimal() +
+  scale_y_continuous(breaks = seq(0, max(densities$C_space, na.rm = TRUE), by = 1)) # setting the y axis breaks
+#saving as png
+#ggsave("Figures/Space_control.png", width = 8, height = 5)
+```
+
+and the box plot for space in enriched conditions
+
+```{r, warning=FALSE}
+ggplot(densities, aes(x="", y = log10(E_space))) +
+  geom_boxplot(fill = "skyblue", color = "darkblue")+
+#graphing the mean
+  stat_summary(fun = mean,
+               geom = "point", # Plot the mean as a point
+               shape = 8,      
+               size = 4,
+               color = "darkred")+
+  labs(title = "Space in enriched conditions",
+       y = "Log 10 (Space (m^2) per animal)") +
+  theme_minimal() +
+ scale_y_continuous(breaks = seq(0, max(densities$C_space, na.rm = TRUE), by = 1))
+#saving as png
+#ggsave("Figures/Space_enriched.png", width = 8, height = 5)
+```
+
+
+

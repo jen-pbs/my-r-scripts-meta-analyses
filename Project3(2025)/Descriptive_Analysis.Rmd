@@ -1,0 +1,571 @@
+---
+title: "Descriptive Analysis_Macaques"
+author: "JB"
+date: "2025-05-01"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+knitr::opts_knit$set(root.dir = here::here()) # Using the 'here' package to set up the working directory to the root directory of my project
+Sys.setenv(LANGUAGE = "en")
+```
+
+# Libraries
+
+```{r, message=FALSE}
+library(readxl)
+library(dplyr)
+library(ggplot2)
+library(cowplot)
+```
+
+# Datasets
+
+Two separated databases were used in this paper. The first one is the `Descriptive_R` dataset, which contains information about the studies that did not report their results completely, as well as those included in the meta-analysis. The second one was used for the meta-analysis, and contains information about the studies that were included in our quantitative analysis, see "Meta_analysis" html.
+
+```{r data}
+# Load the dataset
+My_data <- read_excel("Data/Descriptive_R.xlsx")
+head(My_data)
+```
+
+# Effect on positive behaviors
+
+First, we extracted the data pertaining to positive behaviors to see what effect the different enrichment strategies were reported to have
+
+```{r}
+#subsetting the database by positive behaviors
+Positive_behaviors <- My_data[My_data$Behavior == "Positive",]
+head(Positive_behaviors)
+```
+
+Creating a pie chart to visualize the proportion of positive behaviors reported to have increased, decreased or have not changed  
+
+```{r}
+#creating the pie chart data that includes column representing the categories of effect and a column representing the values for each category (counts)
+
+pie_data_pos <- data.frame(
+  Effect = c("Increase", "Decrease", "No effect"),
+  Count = c(sum(Positive_behaviors$Reported_Result == "Increase"),
+            sum(Positive_behaviors$Reported_Result == "Decrease"),
+            sum(Positive_behaviors$Reported_Result == "No difference"))
+                       )
+pie_data_pos
+#creating the pie chart with percentages and labels inside the slices
+my_ggplot<-ggplot(pie_data_pos, aes(x = "", y = Count, fill = Effect)) +
+  geom_bar(stat = "identity", width = 1) +
+  geom_bar(stat = "identity", width = 1, color = "gray90", linewidth = 0.5)+
+  coord_polar(theta = "y") +
+  theme_void() +
+  labs(title = "Effect of Structural Enrichment on Positive Behaviors") +
+  scale_fill_manual(values = c("Increase" = "#66c2a5", "Decrease" = "#fc8d62", "No effect" = "#8da0cb")) +
+  # adding the labels inside the slices
+  geom_text(aes(label = Effect), position = position_stack(vjust = 0.5), size = 5, color = "white") +
+  theme(legend.position = "none") +
+  geom_text(aes(label = paste0(round(Count/sum(Count)*100, 1), "%")), 
+            position = position_stack(vjust = 0.8), size = 5, color = "white")
+my_ggplot
+#Save the ggplot as a PDF
+#ggsave("Figures/Positive_behaviors.pdf", plot = my_ggplot, width = 8, height = 6)
+```
+
+# Effect on negative behaviours
+
+Doing the same for negative behaviors
+
+```{r}
+#subsetting the database by negative behaviors
+Negative_behaviors <- My_data[My_data$Behavior == "Negative",]
+head(Negative_behaviors)
+```
+
+Creating a pie chart to visualize the proportion of negative behaviors reported to have increased, decreased or have not changed 
+
+```{r}
+#creating the pie chart data that includes a column representing the categories of effect and a column representing the values for each category (counts)
+pie_data_neg <- data.frame(
+  Effect = c("Increase", "Decrease", "No effect"),
+  Count = c(sum(Negative_behaviors$Reported_Result == "Increase"),
+            sum(Negative_behaviors$Reported_Result == "Decrease"),
+            sum(Negative_behaviors$Reported_Result == "No difference"))
+                       )
+pie_data_neg
+#creating the pie chart with percentages and labels inside the slices
+my_ggplot2<-ggplot(pie_data_neg, aes(x = "", y = Count, fill = Effect)) +
+  geom_bar(stat = "identity", width = 1) +
+  geom_bar(stat = "identity", width = 1, color = "gray90", linewidth = 0.5)+
+  coord_polar(theta = "y") +
+  theme_void() +
+  labs(title = "Effect of Structural Enrichment on Negative Behaviors") +
+  scale_fill_manual(values = c("Increase" = "#66c2a5", "Decrease" = "#fc8d62", "No effect" = "#8da0cb")) +
+  # adding the labels inside the slices
+  geom_text(aes(label = Effect), position = position_stack(vjust = 0.4), size = 5, color = "white") +
+  theme(legend.position = "none") +
+  geom_text(aes(label = paste0(round(Count/sum(Count)*100, 1), "%")), 
+            position = position_stack(vjust = 0.8), size = 5, color = "white")
+my_ggplot2
+#Save the ggplot as a PDF
+#ggsave("Figures/Negative_behaviors.pdf", plot = my_ggplot2, width = 8, height = 6)
+```
+
+Now creating  the `function` "bubble plot" to create bubble plots for our data
+
+```{r}
+# Function to create bubble plots for behaviors
+bubble_plot <- function(data, behavior_type, enrichment_type) {
+  # Extracting the unique behavior categories
+  behavior_categories <- unique(data$Beh_cat)
+  # Calculating the counts for each behavior category
+  behavior_counts <- vector() # creating an empty vector
+  # Looping through each behavior category
+  for (behavior in behavior_categories) {
+    behavior_data <- data %>%
+      filter(Beh_cat == behavior)
+    # Counting the occurrences of each effect
+    increase_count <- sum(behavior_data$Reported_Result == "Increase")
+    decrease_count <- sum(behavior_data$Reported_Result == "Decrease")
+    no_effect_count <- sum(behavior_data$Reported_Result == "No difference")
+    # Appending the counts to the vector
+    behavior_counts <- c(behavior_counts, increase_count, decrease_count, no_effect_count)
+  }
+  # Creating the dataframe to create the bubble plot
+  bubbles <- data.frame(
+    Behavior = c(rep(behavior_categories, each = 3)),
+    Effect = rep(c("Increase", "Decrease", "No effect"), length(behavior_categories)),
+    Count = behavior_counts
+  )
+  # Ensuring effect order
+  bubbles$Effect <- factor(bubbles$Effect, levels = c("Decrease", "No effect", "Increase"))
+  # Filtering out rows with Count == 0
+  bubbles_nonzero <- bubbles %>% filter(Count > 0)
+  # Now creating the plot
+  p<-ggplot(bubbles_nonzero, aes(x = Behavior, y = Effect)) +
+    geom_point(aes(size = Count, fill = Effect), shape = 21, color = "gray90", alpha = 0.8) +
+    geom_text(aes(label = Count), vjust = 0.5, size = 3) +
+    scale_size_continuous(range = c(5, 35), limits = c(1,35)) +
+    scale_fill_manual(values = c("Increase" = "#66c2a5", "Decrease" = "#fc8d62", "No effect" = "#8da0cb")) +
+    labs(title = paste0(enrichment_type,", ", behavior_type," behaviors"), x = "", y = "") +
+    theme_bw() +
+    theme(axis.text.x = element_text(angle = 0, hjust = 0.5, size = 10),
+          plot.title = element_text(hjust = 0.5, size = 14, face = "bold"),
+    legend.position = "none")
+  return(list(dataframe = bubbles, plot = p))
+}
+```
+
+Creating the bubble plot for `positive behaviors` for structural enrichment
+
+```{r}
+# Creating bubble plots for positive behaviors for structural enrichment 
+results <-bubble_plot(Positive_behaviors, "Positive", "Structural")
+# Accessing the dataframe
+results$dataframe
+# saving the plot
+positive <- results$plot
+positive
+```
+
+Now doing the same for `negative` behaviors  
+
+```{r}
+# Creating bubble plots for negative behaviors for structural enrichment
+resultsN <- bubble_plot(Negative_behaviors, "Negative", "Structural")
+# Accessing the dataframe
+resultsN$dataframe
+# saving the plot
+negative <- resultsN$plot
+negative
+```
+
+Now joining them together in a single figure
+
+```{r}
+# Combine the positive and negative bubble plots into one figure
+combined <- plot_grid(positive, negative, ncol = 2, labels = c("A", "B"), label_size = 12)
+combined
+#save pdf
+#ggsave("Figures/behaviors.pdf", plot = combined, width = 15, height = 5)
+```
+
+Focusing only on those behaviors reported in studies that have no enrichment in baseline.
+First, creating the bubble plot for `positive behaviors` with these studies.
+
+```{r}
+#subsetting the database by positive behaviors with no enrichment in baseline
+Positive_behaviors_noenr <- Positive_behaviors[Positive_behaviors$Enrichment_C == "None",]
+results_noenr <- bubble_plot(Positive_behaviors_noenr, "Positive", "No enrichment in baseline")
+# Accessing the dataframe
+results_noenr$dataframe
+# saving the plot
+positive_noenr <- results_noenr$plot
+positive_noenr
+```
+
+And now doing the same for `negative behaviors` with no enrichment in baseline.
+
+```{r}
+#subsetting the database by negative behaviors with no enrichment in baseline
+Negative_behaviors_noenr <- Negative_behaviors[Negative_behaviors$Enrichment_C == "None",]
+# Creating bubble plots for negative behaviors with no enrichment in baseline
+resultsN_noenr <- bubble_plot(Negative_behaviors_noenr, "Negative", "No enrichment in baseline")
+# Accessing the dataframe
+resultsN_noenr$dataframe
+# saving the plot
+negative_noenr <- resultsN_noenr$plot
+negative_noenr
+```
+
+Combining them into a single figure.
+
+```{r}
+# Combine the positive and negative bubble plots into one figure
+combined_noenr <- plot_grid(positive_noenr, negative_noenr, ncol = 2, labels = c("A", "B"), label_size = 12)
+combined_noenr
+#save pdf
+#ggsave("Figures/behaviors_noenr.pdf", plot = combined_noenr, width = 15, height = 5)
+```
+# Types of enrichment 
+
+Creating sub-datasets, each pertaining to a different type of enrichment (physical, feeding and mixed)
+to try to dissect the effect of this strategies on the different behaviors.
+
+```{r datasets}
+#subsetting the database by physical enrichment
+Physical<- My_data[My_data$Enrichment_E == "Physical",]
+#subsetting the database by feeding enrichment
+Feeding<- My_data[My_data$Enrichment_E == "Feeding",]
+#subsetting the database by mixed enrichment
+Mixed<- My_data[My_data$Enrichment_E == "Mixed",]
+```
+
+
+## Physical enrichment
+### Positive behaviors
+
+Bubble plot to visualize the proportion of the different types positive behaviors in the column "beh_cat" reported to have increased, decreased or have not changed for physical enrichment as a whole.
+
+```{r}
+#extracting only the positive behaviors
+Physical_pos <- Physical[Physical$Behavior == "Positive",]
+# Creating bubble plot for positive behaviors for physical enrichment
+results_physical <- bubble_plot(Physical_pos, "Positive", "Physical")
+# Accessing the dataframe
+results_physical$dataframe
+# saving the plot
+physical <- results_physical$plot
+physical
+```
+
+### Negative behaviors
+
+Now creating the bubble plot for negative behaviors for physical enrichment.
+
+```{r}
+#extracting only the negative behaviors
+Physical_neg <- Physical[Physical$Behavior == "Negative",]
+# Creating bubble plot for negative behaviors for physical enrichment
+results_physicalN <- bubble_plot(Physical_neg, "Negative", "Physical")
+# Accessing the dataframe
+results_physicalN$dataframe
+# saving the plot
+physicalN <- results_physicalN$plot
+physicalN
+```
+
+### Positive behaviors and subtypes of enrichment
+
+Bubble plot to visualize the proportion of the different types positive behaviors in the column "beh_cat" reported to have increased, decreased or have not changed for different subtypes of physical enrichment.
+
+Beginning with `Space` enrichment
+
+```{r}
+#extracting only the positive behaviors
+Physical_pos_space <- Physical[Physical$Behavior == "Positive" & Physical$E_type == "Space",]
+# Creating bubble plot for positive behaviors for space subtype
+results_physical_space <- bubble_plot(Physical_pos_space, "Positive", "Space")
+# Accessing the dataframe
+results_physical_space$dataframe
+# saving the plot
+bubble_space <- results_physical_space$plot
+bubble_space
+```
+
+Continuing with `Objects` enrichment
+
+```{r}
+#extracting only the positive behaviors
+Physical_pos_objects <- Physical[Physical$Behavior == "Positive" & Physical$E_type == "Objects",]
+# Creating bubble plot for positive behaviors for Objects subtype
+results_physical_objects <- bubble_plot(Physical_pos_objects, "Positive", "Objects")
+# Accessing the dataframe
+results_physical_objects$dataframe
+# saving the plot
+bubble_objects <- results_physical_objects$plot
+bubble_objects
+```
+
+Now continuing with `Extensions` enrichment
+
+```{r}
+#extracting only the positive behaviors
+Physical_pos_extensions <- Physical[Physical$Behavior == "Positive" & Physical$E_type == "Extensions",]
+# Creating bubble plot for positive behaviors for Objects subtype
+results_physical_extensions <- bubble_plot(Physical_pos_extensions, "Positive", "Extensions")
+# Accessing the dataframe
+results_physical_extensions$dataframe
+# saving the plot
+bubble_extensions <- results_physical_extensions$plot
+bubble_extensions
+```
+
+Now continuing with `Visual barriers` enrichment
+
+```{r}
+#extracting only the positive behaviors
+Physical_pos_visual <- Physical[Physical$Behavior == "Positive" & Physical$E_type == "Visual Barrier",]
+# Creating bubble plot for positive behaviors for Objects subtype
+results_physical_visual <- bubble_plot(Physical_pos_visual, "Positive", "Visual barriers")
+# Accessing the dataframe
+results_physical_visual$dataframe
+# saving the plot
+bubble_visual <- results_physical_visual$plot
+bubble_visual
+```
+
+Finally, we will create a bubble plot for `mixed` subtype enrichment
+
+```{r}
+#extracting only the positive behaviors
+Physical_pos_mixed <- Physical[Physical$Behavior == "Positive" & Physical$E_type == "Mixed",]
+# Creating bubble plot for positive behaviors for Objects subtype
+results_physical_mixed <- bubble_plot(Physical_pos_mixed, "Positive", "Mixed")
+# Accessing the dataframe
+results_physical_mixed$dataframe
+# saving the plot
+bubble_mixed <- results_physical_mixed$plot
+bubble_mixed
+```
+
+Joining all the subtypes bubble plots together
+
+```{r}
+# Combine all bubble plots into one figure
+combined_subtypes <- plot_grid(bubble_space, bubble_objects, bubble_extensions, bubble_visual, bubble_mixed,
+                                   ncol = 2, labels = c("A", "B", "C", "D", "E"), label_size = 12)
+combined_subtypes
+#save pdf
+#ggsave("Figures/Physical_subtypes.pdf", plot = combined_subtypes, width = 10, height = 10)
+```
+### Negative behaviors and subtypes of enrichment
+
+Now doing the same for negative behaviors and subtypes of physical enrichment
+
+Beginning with `Space` enrichment
+```{r, echo=FALSE}
+#extracting only the negative behaviors
+Physical_neg_space <- Physical[Physical$Behavior == "Negative" & Physical$E_type == "Space",]
+# Creating bubble plot for negative behaviors for space subtype
+results_physicalN_space <- bubble_plot(Physical_neg_space, "Negative", "Space")
+# Accessing the dataframe
+results_physicalN_space$dataframe
+# saving the plot
+bubbleN_space <- results_physicalN_space$plot
+bubbleN_space
+```  
+
+Continuing with `Objects` enrichment
+```{r, echo=FALSE}
+#extracting only the negative behaviors
+Physical_neg_objects <- Physical[Physical$Behavior == "Negative" & Physical$E_type == "Objects",]
+# Creating bubble plot for negative behaviors for Objects subtype
+results_physicalN_objects <- bubble_plot(Physical_neg_objects, "Negative", "Objects")
+# Accessing the dataframe
+results_physicalN_objects$dataframe
+# saving the plot
+bubbleN_objects <- results_physicalN_objects$plot
+bubbleN_objects
+```
+
+Now continuing with `Extensions` enrichment
+```{r}
+#extracting only the negative behaviors
+Physical_neg_extensions <- Physical[Physical$Behavior == "Negative" & Physical$E_type == "Extensions",]
+# Creating bubble plot for negative behaviors for Extensions subtype
+results_physicalN_extensions <- bubble_plot(Physical_neg_extensions, "Negative", "Extensions")
+# Accessing the dataframe
+results_physicalN_extensions$dataframe
+# saving the plot
+bubbleN_extensions <- results_physicalN_extensions$plot
+bubbleN_extensions
+```
+
+Now continuing with `Visual barriers` enrichment
+```{r}
+#extracting only the negative behaviors
+Physical_neg_visual <- Physical[Physical$Behavior == "Negative" & Physical$E_type == "Visual Barrier",]
+# Creating bubble plot for negative behaviors for Visual barriers subtype
+results_physicalN_visual <- bubble_plot(Physical_neg_visual, "Negative", "Visual barriers")
+# Accessing the dataframe
+results_physicalN_visual$dataframe
+# saving the plot
+bubbleN_visual <- results_physicalN_visual$plot
+bubbleN_visual
+```
+
+Finally, we will create a bubble plot for `mixed` subtype enrichment
+```{r}
+#extracting only the negative behaviors
+Physical_neg_mixed <- Physical[Physical$Behavior == "Negative" & Physical$E_type == "Mixed",]
+# Creating bubble plot for negative behaviors for Mixed subtype
+results_physicalN_mixed <- bubble_plot(Physical_neg_mixed, "Negative", "Mixed")
+# Accessing the dataframe
+results_physicalN_mixed$dataframe
+# saving the plot
+bubbleN_mixed <- results_physicalN_mixed$plot
+bubbleN_mixed
+```
+
+Joining all the subtypes bubble plots together
+```{r}
+# Combine all bubble plots into one figure
+combined_subtypesN <- plot_grid(bubbleN_space, bubbleN_objects, bubbleN_extensions, bubbleN_visual, bubbleN_mixed,
+                                   ncol = 2, labels = c("A", "B", "C", "D", "E"), label_size = 12)
+combined_subtypesN
+#save pdf
+#ggsave("Figures/Physical_subtypesN.pdf", plot = combined_subtypesN, width = 10, height = 10)
+```
+
+## Feeding enrichment
+
+### Positive behaviors
+
+Now we will create bubble plots for feeding enrichment and their effect on positive behaviors.
+
+```{r}
+#extracting only the positive behaviors
+Feeding_pos <- Feeding[Feeding$Behavior == "Positive",]
+# Creating bubble plot for positive  behaviors for feedeng enrichment
+results_feeding <- bubble_plot(Feeding_pos, "Positive", "Feeding")
+# Accessing the dataframe
+results_feeding$dataframe
+# saving the plot
+feeding <- results_feeding$plot
+feeding
+```
+
+### Negative behaviors
+
+Now doing the same for negative behaviors for feeding enrichment
+
+```{r}
+#extracting only the negative behaviors
+Feeding_neg <- Feeding[Feeding$Behavior == "Negative",]
+# Creating bubble plot for negative behaviors for feeding enrichment
+results_feedingN <- bubble_plot(Feeding_neg, "Negative", "Feeding")
+# Accessing the dataframe
+results_feedingN$dataframe
+# saving the plot
+feedingN <- results_feedingN$plot
+feedingN
+```
+
+## Mixed enrichment
+### Positive behaviors
+
+Now we will create bubble plots for mixed enrichment and their effect on positive behaviors.
+
+```{r}
+#extracting only the positive behaviors
+Mixed_pos <- Mixed[Mixed$Behavior == "Positive",]
+# Creating bubble plot for positive behaviors for mixed enrichment
+results_mixed <- bubble_plot(Mixed_pos, "Positive", "Mixed")
+# Accessing the dataframe
+results_mixed$dataframe
+# saving the plot
+mixed <- results_mixed$plot
+mixed
+```
+
+### Negative behaviors
+  
+Now we will create bubble plots for mixed enrichment and their effect on negative behaviors.
+```{r}
+#extracting only the negative behaviors
+Mixed_neg <- Mixed[Mixed$Behavior == "Negative",]
+# Creating bubble plot for negative behaviors for mixed enrichment
+results_mixedN <- bubble_plot(Mixed_neg, "Negative", "Mixed")
+# Accessing the dataframe
+results_mixedN$dataframe
+# saving the plot
+mixedN <- results_mixedN$plot
+mixedN
+```
+
+Now joining all the bubble plots for the three different types of enrichment
+
+```{r}
+# Combine all bubble plots into one figure
+combined_enrichment <- plot_grid(physical, physicalN, feeding, feedingN, mixed, mixedN,
+                                   ncol = 2, labels = c("A", "B", "C", "D", "E", "F"), label_size = 12)
+combined_enrichment
+#save pdf
+#ggsave("Figures/bubble_plots.pdf", plot = combined_enrichment, width = 15, height = 10)
+```
+
+## Alternative categories
+
+Counting how many instances of alternative behavioral categories we had in our dataset
+
+```{r}
+#Converting  string "NA" entries into proper R NA
+My_data <- My_data %>%
+  mutate(Alt_Beh_cat = na_if(Alt_Beh_cat, "NA"))
+# Counting the number of instances of alternative behavioral categories
+My_data %>%
+  filter(!is.na(Alt_Beh_cat)) %>%
+  count(Alt_Beh_cat)
+
+```
+
+Now we will create a bubble plot for structural enrichment when the values in Beh_cat are swapped with the values from Alt_Beh_cat only where Alt_Beh_cat is not NA.
+
+```{r}
+# Creating a new column for Final_Beh_cat that will contain the values from Alt_Beh_cat where they are not NA, otherwise it will contain the values from Beh_cat
+My_data_alt <- My_data %>%
+  mutate(Beh_cat = coalesce(Alt_Beh_cat, Beh_cat))
+#subsetting the database by positive behaviors
+Positive_behaviors_alt <- My_data_alt[My_data_alt$Behavior == "Positive",]
+head(Positive_behaviors_alt)
+# Creating bubble plot for positive behaviors for structural enrichment using alternative categories
+results_alt <-bubble_plot(Positive_behaviors_alt, "Positive", "Structural_alt")
+# Accessing the dataframe
+results_alt$dataframe
+# saving the plot
+positive_alt <- results_alt$plot
+positive_alt
+```
+
+Doing the same for negative behaviors
+```{r}
+#subsetting the database by negative behaviors
+Negative_behaviors_alt <- My_data_alt[My_data_alt$Behavior == "Negative",]
+head(Negative_behaviors_alt)
+# Creating bubble plot for negative behaviors for structural enrichment using alternative categories
+resultsN_alt <- bubble_plot(Negative_behaviors_alt, "Negative", "Structural_alt")
+# Accessing the dataframe
+resultsN_alt$dataframe
+# saving the plot
+negative_alt <- resultsN_alt$plot
+negative_alt
+```
+
+Now joining them together in a single figure
+```{r}
+# Combine the positive and negative bubble plots into one figure
+combined_alt <- plot_grid(positive_alt, negative_alt, ncol = 2, labels = c("A", "B"), label_size = 12)
+combined_alt
+#save pdf
+#ggsave("Figures/behaviors_alt.pdf", plot = combined_alt, width = 15, height = 5)
+```
+

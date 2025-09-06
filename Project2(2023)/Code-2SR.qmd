@@ -1,0 +1,420 @@
+---
+title: "2R_MA"
+format: docx
+editor: visual
+editor_options: 
+  chunk_output_type: console
+---
+
+## CUS and intracranial self-stimulation
+
+#### Packages
+
+List of the packages needed to run the analysis
+
+```{r}
+library(readxl)
+library(meta)
+library(metafor)
+library(dplyr)
+library(dmetar)
+library(tidyverse)
+```
+
+#### Importing Databases
+
+```{r}
+Data_main<- read_excel("Database_R_main.xlsx")
+Data_strcon<- read_excel("Database_R.xlsx")
+```
+
+## ICSS control vs stress (using pre stress values in those without a control)
+
+First we are going to run a standard REM with the control vs stress comparisons but also including the pre stress value as the control value for those comparisons that only measured values for the stress group. We are also going to create a forest plot.
+
+```{r}
+REM_standard<- metacont(n.e = Ne,
+                   mean.e = Me,
+                   sd.e = Se,
+                   n.c = Nc,
+                   mean.c = Mc,
+                   sd.c = Sc,
+                   studlab = StudyID,
+                   data = Data_strcon,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "REML",
+                   hakn = FALSE,
+                   prediction = TRUE)
+#creating the forest plot sorted by research group
+forest.meta(REM_standard,
+            sortvar = RG,
+            prediction = FALSE,
+            label.right = "Increased threshold",
+            leftcols = "studlab",
+            Rightcols = c("effect", "ci"),
+            digits.sd = 1,
+            digits.mean = 1,
+            xlim = c(-2,10),
+            col.diamond = "black",
+            col.diamond.lines = "black",
+            col.square = "orange")
+
+```
+
+## ICSS control vs stress (3 level meta-analysis)
+
+Creating a dataset I can use for the 3 level meta-analysis with the Metafor package. The effect sizes must be pre-calculated, so I am going to use the output to the metacont object to create a dataset that can be used to perform the 3 level meta-analysis.
+
+```{r}
+#creating a new column with the sum of the n of exposed and controls
+Data_strcon$N <- Data_strcon$Ne+Data_strcon$Nc
+#Calculating the modified SeTE  (Pustejovsky) for publiction bias
+Data_strcon$seTE_p <- sqrt((Data_strcon$Ne+Data_strcon$Nc)/(Data_strcon$Ne*Data_strcon$Nc))
+# Relocating the rob, seTE_p and N columns
+Data_strcon<-Data_strcon%>% relocate(c(RoB,N,seTE_p), .after=LgC)
+#Subsetting the first nine columns into a new dataset
+Data_3L <- Data_strcon[,1:10, drop=FALSE]
+#Extracting the effect sizes calculated and appending them to the dataframe
+Data_3L$TE <- REM_standard$TE
+Data_3L$seTE <-REM_standard$seTE
+
+
+```
+
+Now I will proceed to run the 3 level meta-analysis:
+
+```{r}
+REM_3L <- rma.mv(yi = TE, 
+                 V = seTE, 
+                 slab = StudyID,
+                 data = Data_3L,
+                 dfs = "contain",
+                 random = ~ 1 | RG/StudyID, 
+                 test = "t", 
+                 method = "REML")
+#creating the forest plot
+forest(REM_3L, header = c("Experiment","SMD     [95% CI]"), mlab = bquote(paste("Three-level RE model, p= ",.(formatC(REM_3L$pval, digits=2, format="f")))), xlim = c(-13,13), ylim = c(-3, 33), order = RG, rows=c(29:24, 21, 18:6, 3:1))
+#separating the observations by group
+text(-13, c(30,22,19,4), c("Baker-Bielajew", "Lin", "Moreau -Stout", "Nielsen"), pos=4)
+text(-13,-2, pos=4, cex=0.75,  bquote(paste( "Heterogeneity: I2 level 3 = 61.71%, τ2=", .(formatC(REM_3L$sigma2, digits=2, format="f")))))
+text(-10.5,-3, pos=4, cex=0.75,  bquote(paste( "I2 level 2 = ~ 0%, τ2= 2.06e-10")))
+#adding the dotted lines
+abline(h = c(23,20,5), lty="dotted")
+
+#Calculating the multilevel I2
+I2 <- var.comp(REM_3L)
+summary(I2)
+#visualizing the distribution of the total variance
+plot(I2)
+```
+
+Now we will compare how good this model fits our data.
+
+```{r}
+#Setting the variance component of level 3 to zero
+REM_l3.removed <- rma.mv(yi = TE, 
+                         V = seTE, 
+                         slab = RG,
+                         data = Data_3L,
+                         random = ~ 1 | RG/StudyID, 
+                         test = "t", 
+                         method = "REML",
+                         sigma2 =  c(0, NA))
+
+summary(REM_l3.removed)
+#Comparing the two models using ANOVA
+anova(REM_3L, REM_l3.removed)
+
+#"Akaike information criterion (AIC) (Akaike, 1974) is a fined technique based on in-sample fit to estimate the likelihood of a model to predict/estimate the future values". A good model is the one that has minimum AIC among all the other models.
+#"Bayesian information criterion (BIC) (Stone, 1979) is another criteria for model selection that measures the trade-off between model fit and complexity of the model. A lower AIC or BIC value indicates a better fit."
+
+```
+
+### 3 level meta-regressions:
+
+With our data we can only assess the effect of two continuous variables:
+
+```{r}
+# Effect of length of stress
+
+Metaregression.LgC <- rma.mv(yi = TE, 
+                              V = seTE, 
+                              slab = StudyID,
+                              data = Data_3L,
+                              dfs = "contain",
+                              random = ~ 1 | RG/StudyID, 
+                              test = "t", 
+                              method = "REML",
+                              mods=  ~ LgC)
+summary(Metaregression.LgC)
+
+# Effect of RoB score
+
+Metaregression.RoB <- rma.mv(yi = TE, 
+                              V = seTE, 
+                              slab = StudyID,
+                              data = Data_3L,
+                              dfs = "contain",
+                              random = ~ 1 | RG/StudyID, 
+                              test = "t", 
+                              method = "REML",
+                              mods=  ~ RoB)
+summary(Metaregression.RoB)
+
+
+```
+
+## ICSS control vs stress (without those that didn't have a control)
+
+First we are going to run a standard REM with the control vs stress comparisons without including the comparisons that only measured values for the stress group.
+
+```{r}
+#removing the comparisons that did not have a control
+Data_main2<-Data_main %>%  filter(!is.na(Mcpos))
+#running the standard REM model to obtain the effect sizes
+REM_Sen<- metacont(n.e = Nepos,
+                   mean.e = Mepos,
+                   sd.e = Sepos,
+                   n.c = Ncpos,
+                   mean.c = Mcpos,
+                   sd.c = Scpos,
+                   studlab = StudyID,
+                   data = Data_main2,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "REML",
+                   hakn = FALSE,
+                   prediction = TRUE)
+
+```
+
+## ICSS control vs stress (3 level meta-analysis)
+
+Creating a dataset I can use for the 3 level meta-analysis with the Metafor package. The effect sizes must be pre-calculated, so I am going to use the output to the metacont object to create a dataset that can be used to perform the 3 level meta-analysis.
+
+```{r}
+#creating a new column with the sum of the n of exposed and controls
+Data_main2$N <- Data_main2$Nepos+Data_main2$Ncpos
+# relocating the rob and N columns
+Data_main2<-Data_main2%>% relocate(c(RoB,N), .after=LgC)
+#subsetting the first nine columns into a new dataset
+Data_3L_sen <- Data_main2[,1:9, drop=FALSE]
+#Extracting the effect sizes calculated and appending them to the dataframe
+Data_3L_sen$TE <- REM_Sen$TE
+Data_3L_sen$seTE <-REM_Sen$seTE
+```
+
+Now I will proceed to run the 3 level meta-analysis:
+
+```{r}
+REM_3L_sen <- rma.mv(yi = TE, 
+                 V = seTE, 
+                 slab = StudyID,
+                 data = Data_3L_sen,
+                 dfs = "contain",
+                 random = ~ 1 | RG/StudyID, 
+                 test = "t", 
+                 method = "REML")
+#creating the forest plot
+forest(REM_3L_sen)
+#Calculating the multilevel I2
+I2_sen <- var.comp(REM_3L_sen)
+summary(I2_sen)
+#visualizing the distribution of the total variance
+plot(I2_sen)
+```
+
+Now we will compare how this model fits our data
+
+```{r}
+#setting the variance component of level 3 to zero
+REM_l3.removed_sen <- rma.mv(yi = TE, 
+                         V = seTE, 
+                         slab = RG,
+                         data = Data_3L_sen,
+                         random = ~ 1 | RG/StudyID, 
+                         test = "t", 
+                         method = "REML",
+                         sigma2 =  c(0, NA))
+
+summary(REM_l3.removed_sen)
+#Comparing the two models using ANOVA
+anova(REM_3L_sen, REM_l3.removed_sen)
+
+```
+
+### 3 level meta-regressions
+
+With our data we can only assess the effect of two continuous variables:
+
+```{r}
+# Effect of length of stress
+
+Metaregression.LgC_sen <- rma.mv(yi = TE, 
+                              V = seTE, 
+                              slab = RG,
+                              data = Data_3L_sen,
+                              dfs = "contain",
+                              random = ~ 1 | RG/StudyID, 
+                              test = "t", 
+                              method = "REML",
+                              mods=  ~ LgC)
+summary(Metaregression.LgC_sen)
+
+# Effect of RoB score
+
+Metaregression.RoB_sen<- rma.mv(yi = TE, 
+                              V = seTE, 
+                              slab = RG,
+                              data = Data_3L_sen,
+                              dfs = "contain",
+                              random = ~ 1 | RG/StudyID, 
+                              test = "t", 
+                              method = "REML",
+                              mods=  ~ RoB)
+summary(Metaregression.RoB_sen)
+
+```
+
+## Publication bias
+
+Creating the funnel plot and running the Egger's test with the Pustejovsky correction for the standard model.
+
+```{r}
+ER_standard<-metabias(REM_standard, method.bias = "Pustejovsky")
+funnel.meta(REM_standard,
+            studlab = TRUE,
+            xlim = c(-4,6),
+            ylim = c(2,0),
+            col.random = "Blue")
+```
+
+Creating the funnel plot and running the Egger's test with the Pustejovsky correction for the three-level model
+
+```{r}
+#creating the predictor of the regression: the inverse of the studies’ standard error, which is equivalent to their precision.
+predictor = 1/Data_3L$seTE_p
+#Running a 3-level metaregression using the calculated predictor, yi in this formula  is the observed effect size divided through tits corrected standard error. 
+mlma_egg<- rma.mv(yi = TE/seTE_p, 
+                  V = seTE_p, 
+                  slab = StudyID,
+                  data = Data_3L,
+                  random = ~ 1 | RG/StudyID, 
+                  test = "t", 
+                  method = "REML",
+                  dfs = "contain",
+                  mods=  ~ predictor)
+
+funnel(REM_3L, label = TRUE)
+funnel(mlma_egg, label = FALSE)
+
+```
+
+## ICSS pre-pos in stressed animals
+
+Now we are going to do the REM with the studies that reported pre and pos values, but it has the unit of analysis error.
+
+```{r}
+#Diving the group sizes by two,
+Data_main$Nepre<- Data_main$Nepre/2
+Data_main$Nepos<- Data_main$Nepos/2
+#removing Lin that has no pre-stress values
+Data_main <- Data_main[-7,]
+#Runnimg the RE model
+REM_Prepos<- metacont(n.e = Nepos,
+                   mean.e = Mepos,
+                   sd.e = Sepos,
+                   n.c = Nepre,
+                   mean.c = Mepre,
+                   sd.c = Sepre,
+                   studlab = StudyID,
+                   data = Data_main,
+                   sm = "SMD",
+                   method.smd = "Hedges",
+                   comb.fixed = FALSE,
+                   comb.random = TRUE,
+                   method.tau = "REML",
+                   hakn = FALSE,
+                   prediction = TRUE)
+#creating the forest plot
+forest.meta(REM_Prepos,
+            sortvar = RG,
+            prediction = FALSE,
+            label.right = "Increased threshold",
+            leftcols = "studlab",
+            Rightcols = c("effect", "ci"),
+            digits.sd = 1,
+            digits.mean = 1,
+            xlim = c(-4,10),
+            col.diamond = "black",
+            col.diamond.lines = "black",
+            col.square = "orange")
+            
+```
+
+## ICSS pre-pos in stressed animals (3 level meta-analysis)
+
+Creating a dataset I can use for the 3 level meta-analysis with the Metafor package. The effect sizes must be pre-calculated, so I am going to use the output to the metacont object to create a dataset that can be used to performed the 3 level meta-analysis-
+
+```{r}
+#creating a new column with the sum of the n of exposed and controls
+Data_main$N <- Data_main$Nepre+Data_main$Nepos
+# relocating the rob, seTE_p and N columns
+Data_main<-Data_main%>% relocate(c(RoB,N), .after=LgC)
+#subsetting the first nine columns into a new dataset
+Data_prepos_3L <- Data_main[,1:10, drop=FALSE]
+#Extracting the effect sizes calculated and appending them to the dataframe
+Data_prepos_3L$TE <- REM_Prepos$TE
+Data_prepos_3L$seTE <-REM_Prepos$seTE
+
+```
+
+Now I will proceed to run the 3 level meta-analysis:
+
+```{r}
+REM_prepos_3L <- rma.mv(yi = TE, 
+                 V = seTE, 
+                 slab = StudyID,
+                 data = Data_prepos_3L,
+                 dfs = "contain",
+                 random = ~ 1 | RG/StudyID, 
+                 test = "t", 
+                 method = "REML")
+#creating the forest plot
+forest(REM_prepos_3L, header = c("Experiment","SMD     [95% CI]"), mlab = bquote(paste("Three-level RE model, p= ",.(formatC(REM_prepos_3L$pval, digits=2, format="f")))), xlim = c(-13,13), ylim = c(-4, 33), order = RG, rows=c(29:24,20:7, 3:1))
+#separating the observations by group
+text(-13, c(30,21,5), c("Baker-Bielajew", "Moreau -Stout", "Nielsen"), pos=4)
+text(-13,-2, pos=4, cex=0.75,  bquote(paste( "Heterogeneity: I2 level 3 = 70.39%, τ2=", .(formatC(REM_prepos_3L$sigma2, digits=2, format="f")))))
+text(-10.5,-3, pos=4, cex=0.75,  bquote(paste( "I2 level 2 = ~ 0%, τ2= 3e-10")))
+#adding the dotted lines
+abline(h = c(22,6), lty="dotted")
+#Calculating the multilevel I2
+I2_prepos <- var.comp(REM_prepos_3L)
+summary(I2_prepos)
+#visualizing the distribution of the total variance
+plot(I2_prepos)
+```
+
+Now we will compare how this model fits our data
+
+```{r}
+#setting the variance component of level 3 to zero
+REM_prepos_l3.removed <- rma.mv(yi = TE, 
+                         V = seTE, 
+                         slab = RG,
+                         data = Data_prepos_3L,
+                         random = ~ 1 | RG/StudyID, 
+                         test = "t", 
+                         method = "REML",
+                         sigma2 =  c(0, NA))
+
+summary(REM_prepos_l3.removed)
+#Comparing the two models using ANOVA
+anova(REM_prepos_3L, REM_prepos_l3.removed)
+
+```
